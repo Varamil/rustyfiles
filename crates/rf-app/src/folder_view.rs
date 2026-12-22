@@ -1310,9 +1310,10 @@ fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, s
     let mut v: Vec<u32> = sorted.iter().copied().filter(|&i| filter.accepts(&entries[i as usize])).collect();
     let mut rows = Vec::new();
     let mut row_of_vi = Vec::new();
-    // A filter of several words: the names with every word, then those with only some, in two groups while the filter is on (the
-    // folder's own grouping is back when it ends). A group nothing falls in is never made, so it shows no header.
-    let by_words = v.first().is_some_and(|&i| filter.word_match(&entries[i as usize]).is_some());
+    // A filter of several words, or of words found roughly too: the names with every word, then those with only some, then those
+    // that have them only roughly, in groups while the filter is on (the folder's own grouping is back when it ends). A group
+    // nothing falls in is never made, so it shows no header.
+    let by_words = v.first().is_some_and(|&i| filter.match_level(&entries[i as usize]).is_some());
     if group != GroupBy::None || by_words {
         let ctx = DayCtx::new(chrono::Local::now());
         let mut table = GroupTable { groups: Vec::new(), by_rank: Default::default() };
@@ -1321,8 +1322,13 @@ fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, s
             .iter()
             .map(|&i| match extra {
                 _ if by_words => {
-                    let full = filter.word_match(&entries[i as usize]) == Some(true);
-                    table.id(u32::from(!full), true, || std::borrow::Cow::Borrowed(if full { "Tam eşleşme" } else { "Kısmi eşleşme" }))
+                    use rf_core::entry::MatchLevel;
+                    let (rank, label) = match filter.match_level(&entries[i as usize]) {
+                        Some(MatchLevel::Full) | None => (0, "Tam eşleşme"),
+                        Some(MatchLevel::Partial) => (1, "Kısmi eşleşme"),
+                        Some(MatchLevel::Close) => (2, "Yakın eşleşme"),
+                    };
+                    table.id(rank, true, || std::borrow::Cow::Borrowed(label))
                 }
                 Some(f) if group.needs_extra() => {
                     let (rank, label) = f(i);
@@ -1702,6 +1708,9 @@ pub struct FolderView {
     pub(crate) entries: Vec<Entry>,
     /// Search mode only: parent folder of each entry (aligned with `entries`).
     parents: Vec<Arc<std::path::Path>>,
+    /// The filter strip's Subfolders button is on and the filter has text: everything under this folder is listed, as a search's
+    /// hits are (each with its own folder), and the filter applies to it. The folder it was asked for: another one listed ends it.
+    deep: Option<PathBuf>,
     /// Tag view only: the paths the open tag listing was made from, so a tag change elsewhere reloads it (tail of PR #470).
     tag_paths: Vec<PathBuf>,
     /// Shell folders only: what the shell knows about each entry (aligned with `entries`).
@@ -2166,6 +2175,12 @@ impl FolderView {
                 this.invalidate_columns();
                 this.rebuild_visible();
             }
+            // the filter strip's button for words found roughly
+            let close = cx.global::<crate::settings::Settings>().filter_close_matches;
+            if this.filter.close != close {
+                this.filter.close = close;
+                this.rebuild_visible();
+            }
             // folders show (and sort by) size on disk or the sum of their files, as set
             this.resort_for_sizes(cx);
             // turning a commit column on loads the commits
@@ -2244,6 +2259,7 @@ impl FolderView {
             grouped_at: 0,
             cloud_cache: Default::default(),
             parents: Vec::new(),
+            deep: None,
             tag_paths: Vec::new(),
             shell_items: Vec::new(),
             shell_kept: std::collections::HashSet::new(),
@@ -2268,6 +2284,7 @@ impl FolderView {
                 show_hidden: prefs.show_hidden,
                 show_system: prefs.show_system_files,
                 dot_hidden: !prefs.show_dot_files,
+                close: prefs.filter_close_matches,
                 ..Filter::default()
             },
             selected: HashSet::new(),
@@ -3399,6 +3416,10 @@ impl FolderView {
         }
         // (another listing: a click made before it is not the first click of a double click in it)
         self.load_serial += 1;
+        // the subfolders' listing belongs to the folder it was asked for (F5 there lists them again)
+        if self.deep.as_deref() != self.location().path() {
+            self.deep = None;
+        }
         // (the ".." row of the folder that goes does not keep the keyboard in the next one)
         self.parent_focus = false;
         // the letters typed to select an item belong to the folder that goes: kept for their 900 ms, "s" (Enter) "d" looked for "sd" in
@@ -3988,6 +4009,27 @@ impl FolderView {
                         n
                     });
                     let _ = tx.unbounded_send(Msg::Done(r.map_err(|e| e.to_string())));
+                })
+                .ok();
+        } else if self.deep.is_some() {
+            // the filter strip's Subfolders button: every item under the folder, walked as a search walks the disk (up to Settings ›
+            // the most search results), with the filter applied here as it is to the folder's own items
+            let q = rf_win::search::SearchQuery {
+                root: path,
+                pattern: "*".into(),
+                include_hidden: self.filter.show_hidden,
+                max_results: cx.global::<crate::settings::Settings>().search_max_results.max(1),
+            };
+            std::thread::Builder::new()
+                .name("rf-deep".into())
+                .spawn(move || {
+                    let tx2 = tx.clone();
+                    let r = rf_win::search::search(&q, &|| cancel.load(Ordering::Relaxed), &mut |hits| {
+                        let (es, ps): (Vec<Entry>, Vec<Arc<std::path::Path>>) =
+                            hits.into_iter().map(|h| { let parent: Arc<std::path::Path> = h.path.parent().unwrap_or(&h.path).into(); (h.entry, parent) }).unzip();
+                        let _ = tx2.unbounded_send(Msg::Hits(es, ps));
+                    });
+                    let _ = tx.unbounded_send(Msg::Done(r.map(|s| s.hits as usize).map_err(|e| e.to_string())));
                 })
                 .ok();
         } else if let Location::Search { root, query } = self.location().clone() {
@@ -6392,7 +6434,7 @@ impl FolderView {
         let renamed = &g.renamed;
         let &ei = self.visible.get(vi)?;
         // (the filter's words, marked in the name)
-        let words = self.filter.query_words();
+        let marks_of = self.filter.clone();
         // a folder's size on its card, as the Size column has it (issue 568): measured with Settings › "Calculate folder sizes",
         // otherwise only one measured already
         // (a folder's size for a card, and for a tile with the size line on)
@@ -6660,7 +6702,7 @@ impl FolderView {
                 .text_ellipsis()
                 .when(dim, |d| d.opacity(0.6))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                .child(marked_name(crate::rtl::display_text(&self.row_label(e, ext_display, renamed.as_ref())).into(), &words, p.accent))
+                .child(marked_name(crate::rtl::display_text(&self.row_label(e, ext_display, renamed.as_ref())).into(), &marks_of, p.accent))
                 .into_any_element(),
         };
         let facts = (style == GridStyle::Cards).then(|| {
@@ -6764,7 +6806,7 @@ impl FolderView {
                         .min_w_0()
                         .gap(px(CARD_LINE_GAP))
                         // (with Explorer's measures the name is in the list's 12 px and not heavier, as Explorer's Content and Tiles views write it)
-                        .child(div().map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm().font_weight(FontWeight::MEDIUM) }).line_height(px(CARD_NAME_LINE)).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(marked_name(name_text.clone().into(), &words, p.accent)))
+                        .child(div().map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm().font_weight(FontWeight::MEDIUM) }).line_height(px(CARD_NAME_LINE)).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(marked_name(name_text.clone().into(), &marks_of, p.accent)))
                         .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().line_height(px(CARD_FACT_LINE)).text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
                 )
                 .children(mark),
@@ -6786,8 +6828,8 @@ impl FolderView {
                         .whitespace_nowrap()
                         .when(dim, |d| d.opacity(0.6))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(marked_name(crate::rtl::display_text(stem).into(), &words, p.accent)))
-                        .when(!ext.is_empty(), |d| d.child(div().flex_shrink_0().child(marked_name(ext.to_string().into(), &words, p.accent))))
+                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(marked_name(crate::rtl::display_text(stem).into(), &marks_of, p.accent)))
+                        .when(!ext.is_empty(), |d| d.child(div().flex_shrink_0().child(marked_name(ext.to_string().into(), &marks_of, p.accent))))
                 })
                 .children(mark),
         }
@@ -8305,7 +8347,24 @@ impl FolderView {
 
     /// Results from many folders (search, tag): entries carry their own parent folder.
     pub fn is_search(&self) -> bool {
-        matches!(self.location(), Location::Search { .. } | Location::Tag(_) | Location::Library { .. })
+        self.deep.is_some() || matches!(self.location(), Location::Search { .. } | Location::Tag(_) | Location::Library { .. })
+    }
+
+    /// The filter strip's Subfolders button (with text in the filter): everything under this folder is listed and filtered, or the
+    /// folder alone again. Only a folder on a disk or a share: not inside an archive, on FTP / SFTP, or a server's list of shares.
+    pub fn set_deep(&mut self, on: bool, cx: &mut Context<Self>) {
+        let dir = match self.location() {
+            Location::Path(p) if on && !rf_win::ftp::is_ftp(p) && !rf_win::sftp::is_sftp(p) && crate::archive_view::split(p).is_none() && rf_win::network::server_root(p).is_none() => Some(p.clone()),
+            _ => None,
+        };
+        if self.deep == dir {
+            return;
+        }
+        self.deep = dir;
+        self.load_inner(false, cx);
+        // (no watcher over the whole tree, as for a search's hits; the folder's own again when it ends)
+        self.start_watch(cx);
+        cx.notify();
     }
 
     /// Whether the listed items carry file-system paths (a folder, search hits, a tag's or library's page, or a shell namespace whose
@@ -9811,7 +9870,7 @@ impl FolderView {
         // the items a copy or a move is still writing here (a folder copied in shows up before its files are all in)
         let arriving = self.location().path().map(crate::status_center::arriving_names_in).unwrap_or_default();
         // (the filter's words, marked in the names)
-        let words = self.filter.query_words();
+        let marks_of = self.filter.clone();
         let list_text = crate::settings::list_text_px(window);
         let search_mode = self.is_search();
         let prefs = cx.global::<crate::settings::Settings>();
@@ -10102,7 +10161,7 @@ impl FolderView {
                         .text_ellipsis()
                         .when(dim, |d| d.opacity(0.6))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                        .child(marked_name(name.clone(), &words, p.accent));
+                        .child(marked_name(name.clone(), &marks_of, p.accent));
                     let plain = if names_only {
                         Self::name_target(plain, vi, ei, false, hover_select, hand, cx)
                     } else { plain.into_any_element() };
@@ -12686,9 +12745,9 @@ fn git_style(s: rf_win::git::FileState) -> (&'static str, Hsla) {
     }
 }
 
-/// A shown name with the parts the filter's words find in the accent colour; without words, the name as it is.
-fn marked_name(name: SharedString, words: &[String], accent: Hsla) -> StyledText {
-    let marks: Vec<_> = rf_core::entry::find_folded_ranges(&name, words).into_iter().map(|r| (r, HighlightStyle { color: Some(accent), ..Default::default() })).collect();
+/// A shown name with the parts the filter's words find in the accent colour (see `Filter::marks`); without words, the name as it is.
+fn marked_name(name: SharedString, filter: &Filter, accent: Hsla) -> StyledText {
+    let marks: Vec<_> = filter.marks(&name).into_iter().map(|r| (r, HighlightStyle { color: Some(accent), ..Default::default() })).collect();
     StyledText::new(name).with_highlights(marks)
 }
 
@@ -15553,6 +15612,13 @@ mod view_cost_tests {
         // one word: the folder's own grouping (none here)
         let f = Filter { query: "rapport".into(), ..Filter::default() };
         assert!(headers(&compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None)).is_empty());
+        // words found roughly too: a third group after the others, also for one word
+        let f = Filter { query: "rapprot 2024".into(), close: true, ..Filter::default() };
+        let v = compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None);
+        assert_eq!(headers(&v), [("Kısmi eşleşme".into(), 2), ("Yakın eşleşme".into(), 1)]);
+        assert_eq!(names(&v), ["2024.xlsx", "a rapport 2024.pdf", "b rapport.pdf"]);
+        let f = Filter { query: "rapprot".into(), close: true, ..Filter::default() };
+        assert_eq!(headers(&compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None)), [("Yakın eşleşme".into(), 2)]);
     }
 
     #[test]

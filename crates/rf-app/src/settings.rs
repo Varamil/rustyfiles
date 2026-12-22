@@ -1804,6 +1804,12 @@ pub struct Settings {
     pub type_to_filter: bool,
     /// Opt-in filter navigation: Up/Down select results while the filter keeps keyboard focus.
     pub filter_arrow_navigation: bool,
+    /// The filter strip's button: its words also find names that have them only roughly (a letter wrong, missing or added, two
+    /// swapped, a piece of the word, its letters in order), shown in a group of their own. Off by default; the strip remembers it.
+    pub filter_close_matches: bool,
+    /// The filter strip's button: the folder's subfolders are filtered too (everything under it is listed, up to
+    /// `search_max_results`). Off by default; the strip remembers it.
+    pub filter_subfolders: bool,
     /// Typing in a folder's list goes into the search box instead (Discord, 2026-11-30: "like File Pilot, start typing and it
     /// searches"): the folder is filtered live by the letters and Enter searches its subfolders too, as the search box always does.
     /// Wins over `type_to_filter`; Settings shows the typing modes as one choice.
@@ -2682,6 +2688,8 @@ impl Default for Settings {
             renderer: RendererPref::Auto,
             type_to_filter: false,
             filter_arrow_navigation: false,
+            filter_close_matches: false,
+            filter_subfolders: false,
             type_to_search: false,
             double_click_up: true,
             parent_row: false,

@@ -2500,6 +2500,7 @@ impl Workspace {
                 if let Some(tab) = this.tabs.get(this.active).map(|t| t.view().clone()) {
                     tab.update(cx, |v, cx| v.set_query(q, cx));
                 }
+                this.sync_filter_deep(cx);
             }
             InputEvent::PressEnter { .. } => {
                 let arrow_used = std::mem::take(&mut this.filter_arrow_used);
@@ -3360,6 +3361,7 @@ impl Workspace {
                     s.focus(window, cx);
                 });
                 emitter.update(cx, |v, cx| v.set_query(q, cx));
+                this.sync_filter_deep(cx);
                 cx.notify();
             }
             FolderEvent::StartSearch(text) => {
@@ -4666,13 +4668,64 @@ impl Workspace {
             self.with_tab(cx, |v, cx| v.set_query(String::new(), cx));
             self.focus_active(window, cx);
         }
+        self.sync_filter_deep(cx);
         cx.notify();
+    }
+
+    /// One of the filter strip's two buttons (`deep`: Subfolders, else close matches): turns its setting over and keeps the
+    /// typing in the strip.
+    #[allow(clippy::too_many_arguments)]
+    fn filter_option_btn(&self, id: &'static str, icon: L, on: bool, tip: &'static str, deep: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(accessible_name(&crate::i18n::t_tip(tip)))
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .size(px(26.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .text_color(if on { p.accent } else { p.text_secondary })
+            .when(on, |d| d.bg(p.selection))
+            .hover(|s| s.bg(p.hover))
+            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx))
+            .child(Icon::new(icon).size(px(15.)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                crate::settings::update(cx, |s| {
+                    if deep {
+                        s.filter_subfolders = !s.filter_subfolders;
+                    } else {
+                        s.filter_close_matches = !s.filter_close_matches;
+                    }
+                });
+                this.sync_filter_deep(cx);
+                this.filter_input.update(cx, |s, cx| s.focus(window, cx));
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    /// The filter strip's Subfolders button at work: with it on, the strip open and text in it, everything under the active tab's
+    /// folder is listed and filtered; otherwise the folder alone (see `FolderView::set_deep`).
+    fn sync_filter_deep(&mut self, cx: &mut Context<Self>) {
+        let on = self.filter_bar && cx.global::<crate::settings::Settings>().filter_subfolders;
+        self.with_tab(cx, |v, cx| {
+            let on = on && !v.filter.query.is_empty();
+            v.set_deep(on, cx)
+        });
     }
 
     fn render_filter_bar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.filter_bar {
             return None;
         }
+        let prefs = {
+            let s = cx.global::<crate::settings::Settings>();
+            (s.filter_close_matches, s.filter_subfolders)
+        };
         // follow the folder: entering another folder clears its filter
         let q = self.active_tab().read(cx).filter.query.clone();
         if self.filter_input.read(cx).value().as_ref() != q.as_str() {
@@ -4718,6 +4771,9 @@ impl Workspace {
                         // (right-to-left text: the selection is drawn where its letters are, as in the rename boxes, issue 2015)
                         .child(crate::rtl::selection(&self.filter_input, rems(0.875), crate::text_menu::input(&self.filter_input).appearance(false).cleanable(true))),
                 )
+                // words found roughly too, in a group of their own; the subfolders filtered too (both off until pressed, remembered)
+                .child(self.filter_option_btn("filter-close", L::Sparkles, prefs.0, "Yakın eşleşmeleri de göster", false, p, cx))
+                .child(self.filter_option_btn("filter-deep", L::FolderTree, prefs.1, "Alt klasörleri de filtrele", true, p, cx))
                 .into_any_element(),
         )
     }
