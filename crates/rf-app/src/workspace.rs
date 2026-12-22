@@ -11423,7 +11423,9 @@ impl Render for Workspace {
         // (Settings › "The command bar over the list only" keeps it over the list in the Windows look too, clear of the sidebar)
         let over_list = cx.global::<crate::settings::Settings>().commandbar_over_list;
         let (top_commandbar, content_commandbar) = if windows_theme && !over_list { (commandbar, None) } else { (None, commandbar) };
-        let filter_strip = self.render_filter_bar(&p, window, cx);
+        // the filter strip acts on the tab's list too: a page without the command bar (Settings…) does not show it; it is still open
+        // and comes back with a page that has one
+        let filter_strip = if show_commandbar { self.render_filter_bar(&p, window, cx) } else { None };
         // Adaptive layout (as Files does): a narrow window gives the list its room first by
         // hiding the preview, then the sidebar. The settings themselves are not changed.
         let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
