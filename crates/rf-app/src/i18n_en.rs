@@ -1910,6 +1910,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Ay", "Month"),
     ("Gün", "Day"),
     ("Etiketsiz", "No tag"),
+    ("Tam eşleşme", "Full match"),
+    ("Kısmi eşleşme", "Partial match"),
     ("Ocak", "January"),
     ("Şubat", "February"),
     ("Mart", "March"),

@@ -135,6 +135,69 @@ impl Filter {
         }
         true
     }
+
+    /// For a query of several plain words, how an entry the filter [`accepts`](Self::accepts) matches it: `Some(true)` when its
+    /// name has every word, `Some(false)` when it has only some. `None` for any other query (one word, a pattern, a regex), which
+    /// has no such levels. The folder list groups the results by it while the filter is on.
+    pub fn word_match(&self, e: &Entry) -> Option<bool> {
+        if self.query.is_empty() {
+            return None;
+        }
+        with_query(&self.query, |q| {
+            if !q.words || q.conds.len() < 2 {
+                return None;
+            }
+            let found = |name: &str, t: &str| contains_folded(name, t);
+            Some(q.conds.iter().all(|c| match c {
+                Cond::Text(t) => found(&e.name, t) || e.label.as_deref().is_some_and(|l| found(l, t)),
+                _ => true,
+            }))
+        })
+    }
+
+    /// The folded plain words of the query, for marking where a shown name has them (see [`find_folded_ranges`]). Empty when
+    /// the query has none (a pattern, a regex alone).
+    pub fn query_words(&self) -> Vec<String> {
+        if self.query.is_empty() {
+            return Vec::new();
+        }
+        with_query(&self.query, |q| q.conds.iter().filter_map(|c| if let Cond::Text(t) = c { Some(t.clone()) } else { None }).collect())
+    }
+}
+
+/// Where `text` has any of the folded `words`, as byte ranges of `text`, in order and merged where they touch or overlap.
+/// Matches as the filter does (without case, see [`fold_case`]), one letter at a time, so a range never splits a letter.
+pub fn find_folded_ranges(text: &str, words: &[String]) -> Vec<std::ops::Range<usize>> {
+    let mut found: Vec<std::ops::Range<usize>> = Vec::new();
+    if text.is_ascii() && words.iter().all(|w| w.is_ascii()) {
+        let lower = text.to_ascii_lowercase();
+        for w in words.iter().filter(|w| !w.is_empty()) {
+            found.extend(lower.match_indices(w.as_str()).map(|(i, m)| i..i + m.len()));
+        }
+    } else {
+        // the folded text, and for each of its bytes the letter of `text` it came from
+        let mut folded = String::new();
+        let mut from: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut one = String::new();
+        let mut buf = [0u8; 4];
+        for (i, c) in text.char_indices() {
+            fold_case_into(c.encode_utf8(&mut buf), &mut one);
+            folded.push_str(&one);
+            from.extend(std::iter::repeat_n(i..i + c.len_utf8(), one.len()));
+        }
+        for w in words.iter().filter(|w| !w.is_empty()) {
+            found.extend(folded.match_indices(w.as_str()).map(|(i, m)| from[i].start..from[i + m.len() - 1].end));
+        }
+    }
+    found.sort_by_key(|r| r.start);
+    let mut merged: Vec<std::ops::Range<usize>> = Vec::with_capacity(found.len());
+    for r in found {
+        match merged.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => merged.push(r),
+        }
+    }
+    merged
 }
 
 /// A filter text taken apart once for all the names of a folder, not once per name.
@@ -143,6 +206,8 @@ struct Query {
     by_ext: Option<crate::namefilter::NameFilter>,
     /// Any of them finds a name; none finds every name.
     conds: Vec<Cond>,
+    /// `conds` are the words of a plain text (no regex, no `*` / `?`): a name has all of them or only some ([`Filter::word_match`]).
+    words: bool,
 }
 
 enum Cond {
@@ -166,14 +231,25 @@ impl Query {
             // (folded once here, not once per name)
             None => Cond::Text(fold_case(p)),
         };
+        // A plain text is a set of words: a name with any of them is kept ("rapport 2024" finds "rapport.pdf" and "2024.xlsx"
+        // too); the list then shows those with every word first (see `word_match`)
+        let words = !text.is_empty() && !has_regex && !text.contains(['*', '?']);
         let conds = if text.is_empty() {
             Vec::new()
         } else if has_regex {
             text.split(';').map(str::trim).filter(|p| !p.is_empty()).map(cond).collect()
+        } else if words {
+            let mut seen = Vec::new();
+            for w in text.split_whitespace().map(fold_case) {
+                if !seen.contains(&w) {
+                    seen.push(w);
+                }
+            }
+            seen.into_iter().map(Cond::Text).collect()
         } else {
             vec![cond(text)]
         };
-        Query { query: query.to_string(), by_ext, conds }
+        Query { query: query.to_string(), by_ext, conds, words }
     }
 
     fn finds(&self, name: &str) -> bool {
@@ -539,6 +615,36 @@ mod tests {
         let mut buf = String::from("old");
         fold_case_into("ÇALIŞ", &mut buf);
         assert_eq!(buf, fold_case("ÇALIŞ"));
+    }
+
+    #[test]
+    fn the_words_of_a_query_each_find_names_and_all_of_them_is_a_full_match() {
+        let both = Entry::new("Rapport 2024.pdf", EntryKind::File, 0, 0, 0, 0);
+        let one = Entry::new("rapport.docx", EntryKind::File, 0, 0, 0, 0);
+        let other = Entry::new("2024 budget.xlsx", EntryKind::File, 0, 0, 0, 0);
+        let none = Entry::new("notes.txt", EntryKind::File, 0, 0, 0, 0);
+        let f = Filter { query: "rapport  2024 RAPPORT".into(), ..Default::default() };
+        assert!(f.accepts(&both) && f.accepts(&one) && f.accepts(&other) && !f.accepts(&none));
+        assert_eq!(f.word_match(&both), Some(true));
+        assert_eq!(f.word_match(&one), Some(false));
+        assert_eq!(f.word_match(&other), Some(false));
+        // one word, a pattern: no levels
+        assert_eq!(Filter { query: "rapport ".into(), ..Default::default() }.word_match(&both), None);
+        assert_eq!(Filter { query: "rap* 2024".into(), ..Default::default() }.word_match(&both), None);
+        assert_eq!(f.query_words(), vec!["rapport".to_string(), "2024".to_string()]);
+    }
+
+    #[test]
+    fn the_found_words_are_marked_on_whole_letters() {
+        let w = |ws: &[&str]| ws.iter().map(|s| fold_case(s)).collect::<Vec<_>>();
+        assert_eq!(find_folded_ranges("Rapport 2024.pdf", &w(&["RAP", "2024"])), vec![0..3, 8..12]);
+        // overlapping and touching words make one range
+        assert_eq!(find_folded_ranges("abcdef", &w(&["abc", "bcd", "def"])), vec![0..6]);
+        // a letter that folds to another length: the range is on the name's own letters
+        let name = "İşlem raporu.txt";
+        let r = find_folded_ranges(name, &w(&["işlem", "rapor"]));
+        assert_eq!(r.iter().map(|r| &name[r.clone()]).collect::<Vec<_>>(), vec!["İşlem", "rapor"]);
+        assert!(find_folded_ranges("notes", &w(&["x"])).is_empty());
     }
 
     #[test]

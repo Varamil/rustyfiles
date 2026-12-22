@@ -1310,13 +1310,20 @@ fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, s
     let mut v: Vec<u32> = sorted.iter().copied().filter(|&i| filter.accepts(&entries[i as usize])).collect();
     let mut rows = Vec::new();
     let mut row_of_vi = Vec::new();
-    if group != GroupBy::None {
+    // A filter of several words: the names with every word, then those with only some, in two groups while the filter is on (the
+    // folder's own grouping is back when it ends). A group nothing falls in is never made, so it shows no header.
+    let by_words = v.first().is_some_and(|&i| filter.word_match(&entries[i as usize]).is_some());
+    if group != GroupBy::None || by_words {
         let ctx = DayCtx::new(chrono::Local::now());
         let mut table = GroupTable { groups: Vec::new(), by_rank: Default::default() };
         // the group of every visible entry, in `v`'s order
         let ids: Vec<u32> = v
             .iter()
             .map(|&i| match extra {
+                _ if by_words => {
+                    let full = filter.word_match(&entries[i as usize]) == Some(true);
+                    table.id(u32::from(!full), true, || std::borrow::Cow::Borrowed(if full { "Tam eşleşme" } else { "Kısmi eşleşme" }))
+                }
                 Some(f) if group.needs_extra() => {
                     let (rank, label) = f(i);
                     table.id(rank, false, || label.into())
@@ -1327,7 +1334,7 @@ fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, s
         // The groups in their order (sorting the few groups, not the entries); groups that compare equal take the same place.
         let mut order: Vec<u32> = (0..table.groups.len() as u32).collect();
         let cmp = |a: &(u32, std::borrow::Cow<'static, str>), b: &(u32, std::borrow::Cow<'static, str>)| {
-            if group == GroupBy::Name {
+            if group == GroupBy::Name && !by_words {
                 // The headers follow the language's order (issue 1372): "É" sits by "E" and "Ñ" after
                 // "N", where the key's String would put every accented initial after "Z".
                 a.0.cmp(&b.0).then_with(|| rf_win::collate::compare_strs(&a.1, &b.1))
@@ -6384,6 +6391,8 @@ impl FolderView {
         let list_text = crate::settings::list_text_px(window);
         let renamed = &g.renamed;
         let &ei = self.visible.get(vi)?;
+        // (the filter's words, marked in the name)
+        let words = self.filter.query_words();
         // a folder's size on its card, as the Size column has it (issue 568): measured with Settings › "Calculate folder sizes",
         // otherwise only one measured already
         // (a folder's size for a card, and for a tile with the size line on)
@@ -6651,7 +6660,7 @@ impl FolderView {
                 .text_ellipsis()
                 .when(dim, |d| d.opacity(0.6))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                .child(crate::rtl::display_text(&self.row_label(e, ext_display, renamed.as_ref())))
+                .child(marked_name(crate::rtl::display_text(&self.row_label(e, ext_display, renamed.as_ref())).into(), &words, p.accent))
                 .into_any_element(),
         };
         let facts = (style == GridStyle::Cards).then(|| {
@@ -6755,7 +6764,7 @@ impl FolderView {
                         .min_w_0()
                         .gap(px(CARD_LINE_GAP))
                         // (with Explorer's measures the name is in the list's 12 px and not heavier, as Explorer's Content and Tiles views write it)
-                        .child(div().map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm().font_weight(FontWeight::MEDIUM) }).line_height(px(CARD_NAME_LINE)).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
+                        .child(div().map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm().font_weight(FontWeight::MEDIUM) }).line_height(px(CARD_NAME_LINE)).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(marked_name(name_text.clone().into(), &words, p.accent)))
                         .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().line_height(px(CARD_FACT_LINE)).text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
                 )
                 .children(mark),
@@ -6777,8 +6786,8 @@ impl FolderView {
                         .whitespace_nowrap()
                         .when(dim, |d| d.opacity(0.6))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(crate::rtl::display_text(stem)))
-                        .when(!ext.is_empty(), |d| d.child(div().flex_shrink_0().child(ext.to_string())))
+                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(marked_name(crate::rtl::display_text(stem).into(), &words, p.accent)))
+                        .when(!ext.is_empty(), |d| d.child(div().flex_shrink_0().child(marked_name(ext.to_string().into(), &words, p.accent))))
                 })
                 .children(mark),
         }
@@ -9801,6 +9810,8 @@ impl FolderView {
         let p = Palette::for_window(window);
         // the items a copy or a move is still writing here (a folder copied in shows up before its files are all in)
         let arriving = self.location().path().map(crate::status_center::arriving_names_in).unwrap_or_default();
+        // (the filter's words, marked in the names)
+        let words = self.filter.query_words();
         let list_text = crate::settings::list_text_px(window);
         let search_mode = self.is_search();
         let prefs = cx.global::<crate::settings::Settings>();
@@ -10091,7 +10102,7 @@ impl FolderView {
                         .text_ellipsis()
                         .when(dim, |d| d.opacity(0.6))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                        .child(name.clone());
+                        .child(marked_name(name.clone(), &words, p.accent));
                     let plain = if names_only {
                         Self::name_target(plain, vi, ei, false, hover_select, hand, cx)
                     } else { plain.into_any_element() };
@@ -12673,6 +12684,12 @@ fn git_style(s: rf_win::git::FileState) -> (&'static str, Hsla) {
         Ignored => ("I", c(0x636366)),
         Conflicted => ("!", c(0xFF453A)),
     }
+}
+
+/// A shown name with the parts the filter's words find in the accent colour; without words, the name as it is.
+fn marked_name(name: SharedString, words: &[String], accent: Hsla) -> StyledText {
+    let marks: Vec<_> = rf_core::entry::find_folded_ranges(&name, words).into_iter().map(|r| (r, HighlightStyle { color: Some(accent), ..Default::default() })).collect();
+    StyledText::new(name).with_highlights(marks)
 }
 
 /// File name as displayed (extension hidden when the setting says so).
@@ -15513,6 +15530,29 @@ mod view_cost_tests {
     /// The headers of a grouped view, in order, with how many items each holds.
     fn headers(v: &super::View) -> Vec<(String, usize)> {
         v.rows.iter().filter_map(|r| if let super::Row::Header(l, n) = r { Some((l.to_string(), *n)) } else { None }).collect()
+    }
+
+    /// A filter of several words shows the names with every word, then those with some, in place of the folder's own groups; a
+    /// group with nothing in it has no header.
+    #[test]
+    fn a_filter_of_several_words_groups_full_matches_before_partial_ones() {
+        let es = vec![
+            Entry::new("b rapport.pdf", EntryKind::File, 0, 1, 0, 0),
+            Entry::new("a rapport 2024.pdf", EntryKind::File, 0, 1, 0, 0),
+            Entry::new("2024.xlsx", EntryKind::File, 0, 1, 0, 0),
+            Entry::new("notes.txt", EntryKind::File, 0, 1, 0, 0),
+        ];
+        let names = |v: &super::View| v.visible.iter().map(|&i| es[i as usize].name.to_string()).collect::<Vec<_>>();
+        let f = Filter { query: "rapport 2024".into(), ..Filter::default() };
+        let v = compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::Size, None);
+        assert_eq!(headers(&v), [("Tam eşleşme".into(), 1), ("Kısmi eşleşme".into(), 2)]);
+        assert_eq!(names(&v), ["a rapport 2024.pdf", "2024.xlsx", "b rapport.pdf"], "the sort is kept inside each group");
+        let f = Filter { query: "pdf rapport".into(), ..Filter::default() };
+        let v = compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None);
+        assert_eq!(headers(&v), [("Tam eşleşme".into(), 2)]);
+        // one word: the folder's own grouping (none here)
+        let f = Filter { query: "rapport".into(), ..Filter::default() };
+        assert!(headers(&compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None)).is_empty());
     }
 
     #[test]
