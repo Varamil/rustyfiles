@@ -7555,6 +7555,11 @@ impl FolderView {
     /// takes hold of the item, as a press on its name does, and a press on the empty rest of the cell starts a selection box (see
     /// `row_press_band`). An empty text takes no room, so it holds nothing.
     pub(crate) fn held_text(text: impl Into<SharedString>, cx: &Context<Self>) -> Div {
+        Self::held(text.into(), cx)
+    }
+
+    /// [`held_text`](Self::held_text) for any text element (a name with its marked parts).
+    pub(crate) fn held(text: impl IntoElement, cx: &Context<Self>) -> Div {
         div()
             .min_w_0()
             .flex_shrink(1.)
@@ -7562,7 +7567,7 @@ impl FolderView {
             .whitespace_nowrap()
             .text_ellipsis()
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.text_hit = true))
-            .child(text.into())
+            .child(text)
     }
 
     fn on_drag_motion(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -10446,7 +10451,7 @@ impl FolderView {
                         .child(if self.deep.is_some() {
                             // (the words that make a full match there are marked as in the name; as typed only, a path found roughly
                             // would light up letters everywhere)
-                            Self::held_text("", cx).child(marked_name(self.location_of(ei).into(), &Filter { close: false, ..self.filter.clone() }, p.accent))
+                            Self::held(marked_name(self.location_of(ei).into(), &Filter { close: false, ..self.filter.clone() }, p.accent), cx)
                         } else {
                             Self::held_text(if search_mode { self.location_of(ei) } else { icons::type_label(e) }, cx)
                         })
