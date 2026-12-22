@@ -1994,6 +1994,8 @@ pub struct FolderView {
     git_soon: Option<Task<()>>,
     /// Re-renders once a load has been running for a while (shows the "loading" placeholder).
     _slow_task: Option<Task<()>>,
+    /// The subfolders walked again for a new filter text, once the typing pauses (`rewalk_deep_soon`).
+    _deep_task: Option<Task<()>>,
     /// Where a left-button press started on a row (for drag-out detection).
     drag_origin: Option<RowPress>,
     /// Windows' own menu (Shift and a right click) is open over this list: the items' details cards are held back, as they are
@@ -2175,12 +2177,6 @@ impl FolderView {
                 this.invalidate_columns();
                 this.rebuild_visible();
             }
-            // the filter strip's button for words found roughly
-            let close = cx.global::<crate::settings::Settings>().filter_close_matches;
-            if this.filter.close != close {
-                this.filter.close = close;
-                this.rebuild_visible();
-            }
             // folders show (and sort by) size on disk or the sum of their files, as set
             this.resort_for_sizes(cx);
             // turning a commit column on loads the commits
@@ -2284,7 +2280,6 @@ impl FolderView {
                 show_hidden: prefs.show_hidden,
                 show_system: prefs.show_system_files,
                 dot_hidden: !prefs.show_dot_files,
-                close: prefs.filter_close_matches,
                 ..Filter::default()
             },
             selected: HashSet::new(),
@@ -2418,6 +2413,7 @@ impl FolderView {
             git_path: prefs.git_path.clone(),
             git_soon: None,
             _slow_task: None,
+            _deep_task: None,
             pending_nav_anim: Some(crate::nav_anim::NavTransition::BottomToTop),
             nav_anim: None,
             nav_anim_serial: 0,
@@ -4012,8 +4008,10 @@ impl FolderView {
                 })
                 .ok();
         } else if self.deep.is_some() {
-            // the filter strip's Subfolders button: every item under the folder, walked as a search walks the disk (up to Settings ›
-            // the most search results), with the filter applied here as it is to the folder's own items
+            // the filter strip's Subfolders button: the items under the folder the filter keeps, walked as a search walks the disk, up
+            // to Settings › the most search results (counted among those kept: listing everything first stopped at that many
+            // entries, before most of a big tree was read, and found almost nothing). A new text walks again (`rewalk_deep_soon`).
+            let filter = self.filter.clone();
             let q = rf_win::search::SearchQuery {
                 root: path,
                 pattern: "*".into(),
@@ -4024,7 +4022,7 @@ impl FolderView {
                 .name("rf-deep".into())
                 .spawn(move || {
                     let tx2 = tx.clone();
-                    let r = rf_win::search::search(&q, &|| cancel.load(Ordering::Relaxed), &mut |hits| {
+                    let r = rf_win::search::search_kept(&q, &|e| filter.accepts(e), &|| cancel.load(Ordering::Relaxed), &mut |hits| {
                         let (es, ps): (Vec<Entry>, Vec<Arc<std::path::Path>>) =
                             hits.into_iter().map(|h| { let parent: Arc<std::path::Path> = h.path.parent().unwrap_or(&h.path).into(); (h.entry, parent) }).unzip();
                         let _ = tx2.unbounded_send(Msg::Hits(es, ps));
@@ -5484,8 +5482,27 @@ impl FolderView {
         if self.filter.query != q {
             self.filter.query = q;
             self.rebuild_visible();
+            self.rewalk_deep_soon(cx);
             cx.notify();
         }
+    }
+
+    /// The subfolders are walked with the filter (see `set_deep`): another text, or close matches turned over, walks them again once
+    /// the typing pauses. Meanwhile the items already found are filtered with the new text.
+    fn rewalk_deep_soon(&mut self, cx: &mut Context<Self>) {
+        if self.deep.is_none() {
+            return;
+        }
+        let asked = (self.filter.query.clone(), self.filter.close);
+        self._deep_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            let _ = this.update(cx, |v, cx| {
+                if v.deep.is_some() && (v.filter.query.clone(), v.filter.close) == asked {
+                    v.load_inner(false, cx);
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     pub fn toggle_hidden(&mut self, cx: &mut Context<Self>) {
@@ -8350,6 +8367,16 @@ impl FolderView {
         self.deep.is_some() || matches!(self.location(), Location::Search { .. } | Location::Tag(_) | Location::Library { .. })
     }
 
+    /// The filter strip's button for words found roughly too (see `Filter::close`).
+    pub fn set_close_matches(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.filter.close != on {
+            self.filter.close = on;
+            self.rebuild_visible();
+            self.rewalk_deep_soon(cx);
+            cx.notify();
+        }
+    }
+
     /// The filter strip's Subfolders button (with text in the filter): everything under this folder is listed and filtered, or the
     /// folder alone again. Only a folder on a disk or a share: not inside an archive, on FTP / SFTP, or a server's list of shares.
     pub fn set_deep(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -9282,7 +9309,7 @@ impl FolderView {
         }
         let vis = self.visible_cols(cx);
         // the columns as they stand from the left, by their place in `cols` (the Type column's width is `kind`), then the property ones
-        let order: Vec<usize> = col_order(&self.col_prefs(cx).order)
+        let order: Vec<usize> = self.shown_col_order(cx)
             .into_iter()
             .filter_map(|k| {
                 let (on, i) = match k {
@@ -9637,7 +9664,7 @@ impl FolderView {
                         (key, cell.into_any_element())
                     })
                     .collect();
-                in_col_order(&col_order(&self.col_prefs(cx).order), cells)
+                in_col_order(&self.shown_col_order(cx), cells)
             })
             .children(self.props_header_cells(p, cx))))
             // (the room left over, once the Name column has a width of its own)
@@ -9675,6 +9702,30 @@ impl FolderView {
             None => crate::settings::update(cx, |s| f(&mut s.columns)),
         }
         cx.notify();
+    }
+
+    /// The Details columns from the left as they are drawn: the order the user gave them, except that the filter's subfolders
+    /// listing (`deep`) puts the Location column right after the name, the first thing to read there.
+    fn shown_col_order(&self, cx: &App) -> Vec<ColKey> {
+        let mut order = col_order(&self.col_prefs(cx).order);
+        if self.deep.is_some()
+            && let Some(i) = order.iter().position(|k| *k == ColKey::Kind)
+        {
+            let k = order.remove(i);
+            order.insert(0, k);
+        }
+        order
+    }
+
+    /// What the Location column says of item `ei`: the folder it is in, below the filtered folder in the filter's subfolders
+    /// listing ("target\debug", "." for the folder itself: the whole path repeated the same start on every row).
+    fn location_of(&self, ei: u32) -> String {
+        let Some(dir) = self.parent_of(ei) else { return String::new() };
+        match self.deep.as_deref().and_then(|root| dir.strip_prefix(root).ok()) {
+            Some(rel) if rel.as_os_str().is_empty() => ".".to_string(),
+            Some(rel) => rel.to_string_lossy().into_owned(),
+            None => dir.to_string_lossy().into_owned(),
+        }
     }
 
     fn move_column(&mut self, from: ColKey, to: ColKey, cx: &mut Context<Self>) {
@@ -9728,7 +9779,7 @@ impl FolderView {
         let style = window.text_style();
         let size = style.font_size.to_pixels(window.rem_size());
         // (the longest paths by their letters: measuring every one of 100 000 would hold the frame, as in `fit_name_col`)
-        let mut paths: Vec<String> = self.visible.iter().filter_map(|&i| self.parent_of(i)).map(|d| d.to_string_lossy().into_owned()).collect();
+        let mut paths: Vec<String> = self.visible.iter().map(|&i| self.location_of(i)).collect();
         // the header word itself must stay whole when every path shown is short
         paths.push(t!("Konum").to_string());
         paths.sort();
@@ -10378,7 +10429,7 @@ impl FolderView {
                         .overflow_hidden()
                         .text_ellipsis()
                         .child(Self::held_text(
-                            if search_mode { self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default() } else { icons::type_label(e) },
+                            if search_mode { self.location_of(ei) } else { icons::type_label(e) },
                             cx,
                         ))
                         .into_any_element(),
@@ -10412,7 +10463,7 @@ impl FolderView {
                     };
                     cells.push((ColKey::Size, cell.into_any_element()));
                     }
-                    in_col_order(&col_order(&self.col_prefs(cx).order), cells)
+                    in_col_order(&self.shown_col_order(cx), cells)
                 })
                 .children(prop_cells)))
                 .on_hover(cx.listener(move |this, on: &bool, window, cx| {

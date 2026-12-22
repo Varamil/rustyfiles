@@ -1804,12 +1804,17 @@ pub struct Settings {
     pub type_to_filter: bool,
     /// Opt-in filter navigation: Up/Down select results while the filter keeps keyboard focus.
     pub filter_arrow_navigation: bool,
-    /// The filter strip's button: its words also find names that have them only roughly (a letter wrong, missing or added, two
-    /// swapped, a piece of the word, its letters in order), shown in a group of their own. Off by default; the strip remembers it.
-    pub filter_close_matches: bool,
-    /// The filter strip's button: the folder's subfolders are filtered too (everything under it is listed, up to
-    /// `search_max_results`). Off by default; the strip remembers it.
-    pub filter_subfolders: bool,
+    /// How the filter strip's button for close matches starts at each opening of the strip: its words also find names that have
+    /// them only roughly (a letter wrong, missing or added, two swapped, a piece of the word, its letters in order), shown in a
+    /// group of their own. Off by default; a press on the button counts until the strip closes.
+    pub filter_close_start: FilterStart,
+    /// How the filter strip's Subfolders button starts at each opening of the strip: the folder's subfolders are filtered too
+    /// (everything under it is listed, up to `search_max_results`). Off by default; a press on the button counts until the strip
+    /// closes.
+    pub filter_subfolders_start: FilterStart,
+    /// Where each of the two buttons was last left (`FilterStart::Last` starts it so): set by a press on it.
+    pub filter_close_last: bool,
+    pub filter_subfolders_last: bool,
     /// Typing in a folder's list goes into the search box instead (Discord, 2026-11-30: "like File Pilot, start typing and it
     /// searches"): the folder is filtered live by the letters and Enter searches its subfolders too, as the search box always does.
     /// Wins over `type_to_filter`; Settings shows the typing modes as one choice.
@@ -2386,6 +2391,28 @@ pub struct Settings {
     pub ferry_auto_accept_trusted: bool,
 }
 
+/// Settings -> Typing in a folder: how one of the filter strip's buttons starts when the strip opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FilterStart {
+    #[default]
+    Off,
+    On,
+    /// As the button was last left (`filter_close_last`, `filter_subfolders_last`).
+    Last,
+}
+
+impl FilterStart {
+    /// Whether the button starts on, `last` being where it was last left.
+    pub fn starts_on(self, last: bool) -> bool {
+        match self {
+            FilterStart::Off => false,
+            FilterStart::On => true,
+            FilterStart::Last => last,
+        }
+    }
+}
+
 /// Settings -> General: closing the window's only tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -2688,8 +2715,10 @@ impl Default for Settings {
             renderer: RendererPref::Auto,
             type_to_filter: false,
             filter_arrow_navigation: false,
-            filter_close_matches: false,
-            filter_subfolders: false,
+            filter_close_start: FilterStart::Off,
+            filter_subfolders_start: FilterStart::Off,
+            filter_close_last: false,
+            filter_subfolders_last: false,
             type_to_search: false,
             double_click_up: true,
             parent_row: false,

@@ -854,6 +854,10 @@ pub struct Workspace {
     filter_bar: bool,
     // Enter targets the arrow-selected result rather than the first result in this filter session.
     filter_arrow_used: bool,
+    /// The strip's two buttons for this opening of it: words found roughly too, the subfolders filtered too. Each opening starts
+    /// from Settings › Typing in a folder (`filter_close_start`, `filter_subfolders_start`); a press counts until the strip closes.
+    filter_close: bool,
+    filter_deep: bool,
     filter_input: Entity<InputState>,
     parent_backspace: ParentBackspace,
     sidebar_open: bool,
@@ -2711,6 +2715,8 @@ impl Workspace {
             search_hist_sel: None,
             filter_bar: false,
             filter_arrow_used: false,
+            filter_close: false,
+            filter_deep: false,
             filter_input,
             parent_backspace: ParentBackspace::default(),
             sidebar_open: prefs.sidebar_open,
@@ -3354,6 +3360,9 @@ impl Workspace {
             FolderEvent::StartFilter(text) => {
                 // the first letter opens the bar with it; the next ones are typed into the bar, which has the focus now
                 let q = format!("{}{text}", emitter.read(cx).filter.query);
+                if !this.filter_bar {
+                    this.filter_options_from_settings(cx);
+                }
                 this.filter_bar = true;
                 this.filter_arrow_used = false;
                 this.filter_input.update(cx, |s, cx| {
@@ -4662,6 +4671,7 @@ impl Workspace {
         self.filter_bar = !self.filter_bar;
         self.filter_arrow_used = false;
         if self.filter_bar {
+            self.filter_options_from_settings(cx);
             self.filter_input.update(cx, |s, cx| s.focus(window, cx));
         } else {
             self.filter_input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -4672,8 +4682,14 @@ impl Workspace {
         cx.notify();
     }
 
-    /// One of the filter strip's two buttons (`deep`: Subfolders, else close matches): turns its setting over and keeps the
-    /// typing in the strip.
+    /// The strip's two buttons as Settings › Typing in a folder starts them, at each opening of the strip.
+    fn filter_options_from_settings(&mut self, cx: &mut Context<Self>) {
+        let s = cx.global::<crate::settings::Settings>();
+        (self.filter_close, self.filter_deep) = (s.filter_close_start.starts_on(s.filter_close_last), s.filter_subfolders_start.starts_on(s.filter_subfolders_last));
+    }
+
+    /// One of the filter strip's two buttons (`deep`: Subfolders, else close matches): turns it over for this opening of the strip
+    /// (the next one starts from Settings again) and keeps the typing in the strip.
     #[allow(clippy::too_many_arguments)]
     fn filter_option_btn(&self, id: &'static str, icon: L, on: bool, tip: &'static str, deep: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         div()
@@ -4694,13 +4710,14 @@ impl Workspace {
             .child(Icon::new(icon).size(px(15.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| {
-                crate::settings::update(cx, |s| {
-                    if deep {
-                        s.filter_subfolders = !s.filter_subfolders;
-                    } else {
-                        s.filter_close_matches = !s.filter_close_matches;
-                    }
-                });
+                if deep {
+                    this.filter_deep = !this.filter_deep;
+                } else {
+                    this.filter_close = !this.filter_close;
+                }
+                // (remembered for Settings' "Last state")
+                let (close, deep_on) = (this.filter_close, this.filter_deep);
+                crate::settings::update(cx, |s| (s.filter_close_last, s.filter_subfolders_last) = (close, deep_on));
                 this.sync_filter_deep(cx);
                 this.filter_input.update(cx, |s, cx| s.focus(window, cx));
                 cx.notify();
@@ -4708,13 +4725,14 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The filter strip's Subfolders button at work: with it on, the strip open and text in it, everything under the active tab's
-    /// folder is listed and filtered; otherwise the folder alone (see `FolderView::set_deep`).
+    /// The filter strip's buttons at work in the active tab, while the strip is open: words found roughly too; with text in the
+    /// filter, everything under the folder listed and filtered (see `FolderView::set_deep`). Closed: neither.
     fn sync_filter_deep(&mut self, cx: &mut Context<Self>) {
-        let on = self.filter_bar && cx.global::<crate::settings::Settings>().filter_subfolders;
+        let (close, deep) = (self.filter_bar && self.filter_close, self.filter_bar && self.filter_deep);
         self.with_tab(cx, |v, cx| {
-            let on = on && !v.filter.query.is_empty();
-            v.set_deep(on, cx)
+            v.set_close_matches(close, cx);
+            let deep = deep && !v.filter.query.is_empty();
+            v.set_deep(deep, cx)
         });
     }
 
@@ -4722,10 +4740,7 @@ impl Workspace {
         if !self.filter_bar {
             return None;
         }
-        let prefs = {
-            let s = cx.global::<crate::settings::Settings>();
-            (s.filter_close_matches, s.filter_subfolders)
-        };
+        let prefs = (self.filter_close, self.filter_deep);
         // follow the folder: entering another folder clears its filter
         let q = self.active_tab().read(cx).filter.query.clone();
         if self.filter_input.read(cx).value().as_ref() != q.as_str() {

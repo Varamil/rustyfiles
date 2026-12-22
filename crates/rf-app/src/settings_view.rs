@@ -5121,6 +5121,25 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 .collect()
         }),
     ));
+    // how the filter strip's two buttons start at each opening of it: off, on, or as last left (a press counts until it closes)
+    let starts = || {
+        use crate::settings::FilterStart;
+        vec![(FilterStart::Off, t!("Kapalı").to_string()), (FilterStart::On, t!("Açık").to_string()), (FilterStart::Last, t!("Son durum").to_string())]
+    };
+    v.push(card(
+        p,
+        L::Sparkles,
+        t!("Filtre açılınca yakın eşleşme düğmesi"),
+        Some(t!("Filtre çubuğu açıldığında düğmenin durumu. Açıkken bir harfi yanlış ya da yer değiştirmiş, kelimenin bir parçasını ya da harflerini sırayla içeren adlar da ayrı bir grupta gösterilir.")),
+        dropdown("filter-close-start", p, s.filter_close_start, starts(), |s, v| s.filter_close_start = v),
+    ));
+    v.push(card(
+        p,
+        L::FolderTree,
+        t!("Filtre açılınca alt klasör düğmesi"),
+        Some(t!("Filtre çubuğu açıldığında düğmenin durumu. Açıkken klasörün altındaki her şey süzülür (en fazla arama sonucu sayısı kadar).")),
+        dropdown("filter-subfolders-start", p, s.filter_subfolders_start, starts(), |s, v| s.filter_subfolders_start = v),
+    ));
     v.push(card(
         p,
         L::Keyboard,
