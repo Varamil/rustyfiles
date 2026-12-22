@@ -878,7 +878,8 @@ pub enum FolderEvent {
     /// Esc closes the DirectLook window even when Space belongs to QuickLook (issue 1929).
     CloseDirectLook,
     /// Escape with nothing of the list's own to undo (no rename, no DirectLook): an Open / Save dialog closes on it (issue 389).
-    Escape,
+    /// `had_selection`: this Escape cleared a selection, so it was used up and does not also close the filter strip.
+    Escape { had_selection: bool },
     /// Browsing into a protected archive: (archive, the given password was wrong).
     NeedPassword(PathBuf, bool),
     /// An SFTP server's listing waits for the user: its key to trust, or a password (issue 1379).
@@ -13442,9 +13443,10 @@ impl Render for FolderView {
                     cx.notify();
                     return;
                 }
+                let had_selection = !this.selected.is_empty();
                 this.selected.clear();
                 this.focus_walk = false;
-                cx.emit(FolderEvent::Escape);
+                cx.emit(FolderEvent::Escape { had_selection });
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {

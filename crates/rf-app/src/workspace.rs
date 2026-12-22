@@ -3341,9 +3341,13 @@ impl Workspace {
             FolderEvent::QuickLook => this.toggle_quick_look(cx),
             FolderEvent::CloseDirectLook => this.close_direct_look(cx),
             // (Windows' own Open / Save dialog closes on Escape: ours too, issue 389)
-            FolderEvent::Escape => {
+            FolderEvent::Escape { had_selection } => {
                 if this.picker.is_some() {
                     crate::picker::cancel(this, window);
+                } else if this.filter_bar && !*had_selection {
+                    // Esc in the list closes the filter strip as Esc in the strip does, once nothing else took it
+                    // (a selection to clear, a rename, a cut, DirectLook)
+                    this.toggle_filter_bar(window, cx);
                 }
             }
             FolderEvent::StartFilter(text) => {
