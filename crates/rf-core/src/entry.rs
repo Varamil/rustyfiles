@@ -145,6 +145,13 @@ impl Filter {
     /// least roughly ([`MatchLevel::Close`], with [`close`](Self::close) on). `None` where there are no such levels: one word with
     /// `close` off (every name kept has it), a pattern, a regex.
     pub fn match_level(&self, e: &Entry) -> Option<MatchLevel> {
+        self.match_level_in(e, None)
+    }
+
+    /// [`match_level`](Self::match_level) for an entry listed with the folder it is in (`place`, as the list shows it: the filter's
+    /// subfolders listing gives it below the filtered folder): a word found there counts as found, so "projet rapport" fully finds
+    /// "projet\rapport.pdf". The name still has to have one word for the entry to be kept at all ([`accepts`](Self::accepts)).
+    pub fn match_level_in(&self, e: &Entry, place: Option<&str>) -> Option<MatchLevel> {
         if self.query.is_empty() {
             return None;
         }
@@ -153,7 +160,11 @@ impl Filter {
                 return None;
             }
             let found = |name: &str, t: &str| contains_folded(name, t);
-            let exact = q.conds.iter().filter(|c| matches!(c, Cond::Text(t) if found(&e.name, t) || e.label.as_deref().is_some_and(|l| found(l, t)))).count();
+            let exact = q
+                .conds
+                .iter()
+                .filter(|c| matches!(c, Cond::Text(t) if found(&e.name, t) || e.label.as_deref().is_some_and(|l| found(l, t)) || place.is_some_and(|p| found(p, t))))
+                .count();
             Some(if exact == q.conds.len() {
                 MatchLevel::Full
             } else if exact > 0 {
@@ -173,7 +184,15 @@ impl Filter {
             return Vec::new();
         }
         with_query(&self.query, |q| {
-            if q.letters.is_empty() {
+            // what a `re:` expression finds, as it finds it in the name (already bytes of `text`; an empty match marks nothing)
+            let mut bytes: Vec<Range<usize>> = q
+                .conds
+                .iter()
+                .filter_map(|c| if let Cond::Regex(re) = c { Some(re) } else { None })
+                .flat_map(|re| re.find_iter(text).map(|m| m.range()))
+                .filter(|r| !r.is_empty())
+                .collect();
+            if q.letters.is_empty() && bytes.is_empty() {
                 return Vec::new();
             }
             let name = Letters::of(text);
@@ -185,7 +204,7 @@ impl Filter {
                     found.extend(close_letters(w, &name.chars).unwrap_or_default());
                 }
             }
-            let mut bytes: Vec<Range<usize>> = found.into_iter().map(|r| name.from[r.start].start..name.from[r.end - 1].end).collect();
+            bytes.extend(found.into_iter().map(|r| name.from[r.start].start..name.from[r.end - 1].end));
             bytes.sort_by_key(|r| r.start);
             let mut merged: Vec<Range<usize>> = Vec::with_capacity(bytes.len());
             for r in bytes {
@@ -733,6 +752,16 @@ mod tests {
         assert_eq!(Filter { query: "rap* 2024".into(), ..Default::default() }.match_level(&both), None);
     }
 
+    /// The filter's subfolders listing: a word in the folder the item is in (below the filtered one) counts for a full match.
+    #[test]
+    fn a_word_in_the_place_counts_for_a_full_match() {
+        let e = Entry::new("rapport.pdf", EntryKind::File, 0, 0, 0, 0);
+        let f = Filter { query: "projet rapport".into(), ..Default::default() };
+        assert_eq!(f.match_level(&e), Some(MatchLevel::Partial));
+        assert_eq!(f.match_level_in(&e, Some(r"clients\Projet A")), Some(MatchLevel::Full));
+        assert_eq!(f.match_level_in(&e, Some(r"clients\autre")), Some(MatchLevel::Partial));
+    }
+
     #[test]
     fn the_found_words_are_marked_on_whole_letters() {
         let marks = |q: &str, name: &str| Filter { query: q.into(), ..Default::default() }.marks(name);
@@ -815,6 +844,17 @@ mod regex_filter_tests {
         // the words beside it still work: an extension asked for, with a regex for the name
         let g = Filter { query: "re:^a ext:pdf".into(), ..Default::default() };
         assert!(g.accepts(&file("a.pdf")) && !g.accepts(&file("a.txt")) && !g.accepts(&file("b.pdf")));
+    }
+
+    /// What the expression finds in a name is marked, as the words of a plain filter are.
+    #[test]
+    fn what_a_regex_finds_is_marked() {
+        let marks = |q: &str, name: &str| Filter { query: q.into(), ..Default::default() }.marks(name);
+        assert_eq!(marks(r"re:\d+", "rapor-12 v3.pdf"), vec![6..8, 10..11]);
+        assert_eq!(marks("re:^RAP", "rapor.pdf"), vec![0..3], "without case, as it matches");
+        // a regex beside plain text (`;` sets them apart): both marked
+        assert_eq!(marks(r"re:\d+;pdf", "rapor-12.pdf"), vec![6..8, 9..12]);
+        assert!(marks("re:x*", "rapor.pdf").is_empty(), "an empty match marks nothing");
     }
 
     #[test]

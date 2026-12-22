@@ -1194,20 +1194,21 @@ struct View {
 }
 
 fn compute_view(entries: &[Entry], filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra) -> View {
-    compute_view_ranked(entries, filter, sort, then, group, extra, None)
+    compute_view_ranked(entries, filter, sort, then, group, extra, None, None)
 }
 
 /// [`compute_view`] for the sort keys that sort by a rank made beforehand (tag, path: see
 /// `sort_ext`). Without the ranks the view is sorted by name and says so in its `spec` (it is
 /// then not taken for the view of the wanted sort).
-fn compute_view_ranked(entries: &[Entry], filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra, ranks: Option<&[u32]>) -> View {
+#[allow(clippy::too_many_arguments)]
+fn compute_view_ranked(entries: &[Entry], filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra, ranks: Option<&[u32]>, place_of: PlaceOf) -> View {
     let mut all: Vec<u32> = (0..entries.len() as u32).collect();
     let sort = if sort.key.needs_ranks() && ranks.is_none() { SortSpec { key: SortKey::Name, ..sort } } else { sort };
     match ranks {
         Some(r) => sort.sort_indices_ranked(entries, r, &mut all),
         None => sort.sort_indices_then(&then, entries, &mut all),
     }
-    view_from_sorted(entries, Arc::new(all), filter, sort, then, group, extra)
+    view_from_sorted_in(entries, Arc::new(all), filter, sort, then, group, extra, place_of)
 }
 
 /// A folder's entries after the watcher's changes (see `apply_patch`).
@@ -1307,13 +1308,24 @@ type Extra<'a> = Option<&'a dyn Fn(u32) -> (u32, String)>;
 /// [`compute_view`] from entries already in sort order: filtering only (typing in the filter
 /// box of a 100,000-file folder costs a pass over the names, not a sort per keystroke).
 fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra) -> View {
+    view_from_sorted_in(entries, sorted, filter, sort, then, group, extra, None)
+}
+
+/// The folder an entry is in as the list shows it (the filter's subfolders listing: below the filtered folder), for the filter's
+/// full and partial matches (`Filter::match_level_in`).
+type PlaceOf<'a> = Option<&'a dyn Fn(u32) -> String>;
+
+/// [`view_from_sorted`] with the place of each entry, whose words count for a full match of the filter.
+#[allow(clippy::too_many_arguments)]
+fn view_from_sorted_in(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra, place_of: PlaceOf) -> View {
+    let level = |i: u32| filter.match_level_in(&entries[i as usize], place_of.map(|f| f(i)).as_deref());
     let mut v: Vec<u32> = sorted.iter().copied().filter(|&i| filter.accepts(&entries[i as usize])).collect();
     let mut rows = Vec::new();
     let mut row_of_vi = Vec::new();
     // A filter of several words, or of words found roughly too: the names with every word, then those with only some, then those
     // that have them only roughly, in groups while the filter is on (the folder's own grouping is back when it ends). A group
     // nothing falls in is never made, so it shows no header.
-    let by_words = v.first().is_some_and(|&i| filter.match_level(&entries[i as usize]).is_some());
+    let by_words = v.first().is_some_and(|&i| level(i).is_some());
     if group != GroupBy::None || by_words {
         let ctx = DayCtx::new(chrono::Local::now());
         let mut table = GroupTable { groups: Vec::new(), by_rank: Default::default() };
@@ -1323,7 +1335,7 @@ fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, s
             .map(|&i| match extra {
                 _ if by_words => {
                     use rf_core::entry::MatchLevel;
-                    let (rank, label) = match filter.match_level(&entries[i as usize]) {
+                    let (rank, label) = match level(i) {
                         Some(MatchLevel::Full) | None => (0, "Tam eşleşme"),
                         Some(MatchLevel::Partial) => (1, "Kısmi eşleşme"),
                         Some(MatchLevel::Close) => (2, "Yakın eşleşme"),
@@ -4763,15 +4775,18 @@ impl FolderView {
                 }
             };
             let extra: Extra = if group.needs_extra() { Some(&key) } else { None };
+            // (the filter's subfolders listing: a word in the folder below the filtered one counts for a full match)
+            let place = |i: u32| self.location_of(i);
+            let place_of: PlaceOf = if self.deep.is_some() { Some(&place) } else { None };
             match &self.sorted_cache {
                 // the same entries in the same order: only the filter or grouping changed
                 Some((sort, generation, sorted)) if *sort == self.sort && *generation == self.entries_gen && sorted.len() == self.entries.len() => {
-                    view_from_sorted(&self.entries, sorted.clone(), &self.filter, self.sort, self.sort_then, self.group, extra)
+                    view_from_sorted_in(&self.entries, sorted.clone(), &self.filter, self.sort, self.sort_then, self.group, extra, place_of)
                 }
                 _ => {
                     // (ranks for a sort by tag or path; None for every other key)
                     let ranks = self.sortx_ranks();
-                    compute_view_ranked(&self.entries, &self.filter, self.sort, self.sort_then, self.group, extra, ranks.as_deref().map(|r| r.as_slice()))
+                    compute_view_ranked(&self.entries, &self.filter, self.sort, self.sort_then, self.group, extra, ranks.as_deref().map(|r| r.as_slice()), place_of)
                 }
             }
         };
@@ -10428,10 +10443,13 @@ impl FolderView {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
-                        .child(Self::held_text(
-                            if search_mode { self.location_of(ei) } else { icons::type_label(e) },
-                            cx,
-                        ))
+                        .child(if self.deep.is_some() {
+                            // (the words that make a full match there are marked as in the name; as typed only, a path found roughly
+                            // would light up letters everywhere)
+                            Self::held_text("", cx).child(marked_name(self.location_of(ei).into(), &Filter { close: false, ..self.filter.clone() }, p.accent))
+                        } else {
+                            Self::held_text(if search_mode { self.location_of(ei) } else { icons::type_label(e) }, cx)
+                        })
                         .into_any_element(),
                     )));
                     if show_size {
