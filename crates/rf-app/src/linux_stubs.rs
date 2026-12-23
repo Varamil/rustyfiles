@@ -92,9 +92,7 @@ pub mod dock {
         }
     }
     pub mod size_pref {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "lowercase")]
-        pub enum DockSizePref { Small, #[default] Medium, Large, ExtraLarge }
+        pub use rf_settings::size_pref::*;
     }
     pub mod size_slider {
         use gpui_kit::*;
@@ -255,6 +253,7 @@ pub mod glass {
     pub fn forced() -> bool { false }
     pub fn failure() -> Option<String> { None }
     pub fn set_failure(_msg: Option<String>) {}
+    pub fn note_failure(_why: &str) {}
     pub fn set_shown(_hwnd: isize, _on: bool) {}
     pub fn shown(_hwnd: isize) -> bool { false }
     pub fn set_liquid_popup(_hwnd: isize, _on: bool) {}

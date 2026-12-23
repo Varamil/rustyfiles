@@ -76,6 +76,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Önizleme paneli", "Preview pane"),
     ("Kenar çubuğu", "Sidebar"),
     ("Terminalde aç", "Open in terminal"),
+    ("inalterm'de yönetici olarak aç", "Open in inalterm as administrator"),
     ("Dosya Gezgini'nde aç", "Open in File Explorer"),
     ("Tümünü seç", "Select all"),
     ("Seçimi kaldır", "Select none"),
@@ -414,6 +415,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Dosya adı uzantısı", "File name extension"),
     ("Dosya adı uzantısını değiştirirseniz dosya kullanılamaz hale gelebilir. Değiştirmek istediğinizden emin misiniz?", "If you change a file name extension, the file might become unusable. Are you sure you want to change it?"),
     ("{t} kaldı", "{t} left"),
+    ("{t} içinde tamamlandı", "Completed in {t}"),
     ("dk", "min"),
     ("sa", "h"),
     ("Yeni pencerede aç", "Open in new window"),
@@ -446,6 +448,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Sürdür", "Resume"),
     ("Silinmiş", "Deleted"),
     ("Listeden kaldır", "Remove from list"),
+    ("Dosyayı sil", "Delete file"),
     ("Yalnızca bir pencere Dock'un üstüne gelince gizle", "Hide only when a window covers the dock"),
     ("Otomatik gizleme açıkken Dock yalnızca bir pencere onun durduğu yere uzanınca saklanır; pencere küçültülünce, kapanınca ya da çekilince kendiliğinden geri gelir.", "With auto-hide on, the dock hides only when a window reaches where it stands, and comes back by itself when that window is minimised, closed or moved away."),
     ("Dock çıkmadan önce kenarda bekle", "Wait at the edge before the dock comes up"),
@@ -1021,6 +1024,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Hızlı: boyut ve tarih", "Quick: size and date"),
     ("Tam: içerik", "Full: content"),
     ("Kopyalama hız sınırı", "Copy speed limit"),
+    ("Kopyalama ve taşıma işlerini sırayla çalıştır", "Queue copy and move jobs one at a time"),
+    ("Yeni kopyalama ve taşıma işleri önceki bitene kadar sırada bekler.", "New copy and move jobs wait in line until the previous one finishes."),
+    ("Sırada bekliyor…", "Queued…"),
     ("Ağa veya USB belleğe kopyalarken bağlantıyı tıkamamak için.", "So copies to a network share or a USB stick don't choke the connection."),
     ("Sınırsız", "Unlimited"),
     ("Doğrulanamayan dosyalar", "Files that failed verification"),
@@ -1046,6 +1052,9 @@ pub const EN: &[(&str, &str)] = &[
     ("GitHub'da yıldız ver", "Star it on GitHub"),
     ("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.", "If rustyfiles is useful to you, it helps others find it."),
     ("Hata bildir ya da öneride bulun", "Report a bug or suggest something"),
+    ("Hata bildir", "Report a bug"),
+    ("Sürüm ve sistem bilgileri forma eklenir; göndermeden önce görüp değiştirebilirsin.", "The version and system details are added to the form; you see and can change them before sending."),
+    ("Öneride bulun", "Suggest something"),
     ("Sürüm notları", "Release notes"),
     ("Güncelleme hazır", "Update ready"),
     ("rustyfiles işinize yarıyor mu? GitHub'da bir yıldız, başkalarının da bulmasına yardım eder.", "Enjoying rustyfiles? A star on GitHub helps others find it."),
@@ -1336,6 +1345,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Arama kutusuna yazar", "Types into the search box"),
     ("Arama kutusunda yazılanlar bu klasörü süzer, Enter alt klasörlerde de arar.", "In the search box the letters filter this folder, and Enter searches its subfolders too."),
     ("Boş alana çift tıklayınca üst klasöre çık", "Double-click empty space to go up a folder"),
+    ("Ctrl+çift tıklamayla klasörü yeni sekmede aç", "Ctrl+double-click a folder to open it in a new tab"),
+    ("Bir klasöre Ctrl ile çift tıklamak onu yeni sekmede açar; dosyalar normal şekilde açılır. Kapalıyken Ctrl+çift tıklama Explorer’daki gibi davranır.", "Ctrl+double-clicking a folder opens it in a new tab; files open normally. Off: Ctrl+double-click behaves like in Explorer."),
     ("Listenin başında üst klasör (..) satırı", "Parent folder (..) row at the top of the list"),
     ("Ayrıntılar ve Izgara görünümünde. Çift tıklamak ya da üzerindeyken Enter üst klasöre çıkar; seçilmez, sayılmaz, sürüklenmez.", "In the Details and Grid views. A double-click, or Enter while it has the keyboard, goes up a folder; it is never selected, counted or dragged."),
     ("Satırın boş yerinden seçim kutusu başlat", "Start a selection box from a row's empty space"),
@@ -1556,6 +1567,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Tüm grupları daralt", "Collapse all groups"),
     ("Tüm grupları genişlet", "Expand all groups"),
     ("Tüm grupları daralt / genişlet", "Collapse / expand all groups"),
+    ("Liste gruplara ayrılınca araç çubuğunun sağında görünür", "Shown at the right of the bar while the list is in groups"),
     ("Listeyi sütun sütun doldur", "Fill the List column by column"),
     ("Filtrele", "Filter"),
     ("Tüm klasörleri daralt", "Collapse all folders"),
@@ -1627,6 +1639,10 @@ pub const EN: &[(&str, &str)] = &[
     ("Kayıtlı oturumlar bu pencerede açılsın", "Open saved sessions in this window"),
     ("Sekme menüsünden açılan oturum, yeni pencere yerine bu penceredeki sekmelerin yerini alır (kapanan sekmeler Ctrl+Shift+T ile geri gelir).", "A session opened from the tab menu replaces this window's tabs instead of opening a new window (the closed tabs come back with Ctrl+Shift+T)."),
     ("Kapalıyken HyperSearch bir şey yazılana kadar boş açılır", "When off, HyperSearch stays empty until something is typed"),
+    ("Çubuk görünümü", "Bar look"),
+    ("Çubuğun yeri", "Bar position"),
+    ("Çubuğu simgesinden sürükleyin; simgeye çift tıklamak onu kendi yerine döndürür", "Drag the bar by its icon; a double click on the icon puts it back in its own place"),
+    ("HyperSearch, ekranın üst kısmında açılan, yuvarlak köşeli dar bir çubuk olur", "HyperSearch becomes a narrow bar with round corners that opens in the upper part of the screen"),
     ("Dosya ve klasör sonuç sınırı", "File and folder result limit"),
     ("Önemli güncelleme: rustyfiles {v}", "Important update: rustyfiles {v}"),
     ("Önemli düzeltmeler içeriyor. Şimdi yeniden başlatın.", "It brings important fixes. Restart now."),
@@ -1993,7 +2009,10 @@ pub const EN: &[(&str, &str)] = &[
     ("Bellek dökümü okunamadı", "Couldn't read the crash dump"),
     ("Prefetch dosyası okunamadı", "Couldn't read the prefetch file"),
     ("Prefetch dosyası açılamadı", "Couldn't decompress the prefetch file"),
-    ("Cam başlatılamadı: {reason}. Mica kullanılıyor.", "Glass could not start: {reason}. Mica is used instead."),
+    ("Cam başlatılamadı: {reason}. Akrilik kullanılıyor.", "Glass could not start: {reason}. Acrylic is used instead."),
+    ("yalnızca GPU", "GPU only"),
+    ("HyperGlass yalnızca ekran kartıyla çizilir. Arayüz işlemciyle çizilirken (Gelişmiş › Performans › Çizim yöntemi) yerine Akrilik kullanılır.", "HyperGlass is drawn by the graphics card only. While the interface is drawn by the CPU (Advanced › Performance › Rendering mode), Acrylic is used in its place."),
+    ("Bu bilgisayarın ekran kartı HyperGlass'ı çizemiyor (Direct3D 11 gerekir); yerine Akrilik kullanılıyor. HyperGlass'ı yeniden seçmek bir kez daha dener.", "This PC's graphics card can't draw HyperGlass (it needs Direct3D 11), so Acrylic is used in its place. Choosing HyperGlass again tries once more."),
     ("Dock'u göster (deneysel)", "Show the dock (experimental)"),
     ("Ekranın altında üç yüzen ada: Başlat ve arama, uygulamalar, sistem simgeleri ve saat. Ayrı bir süreç olarak çalışır ve rustyfiles kapansa da açık kalır; Windows görev çubuğuna dokunmaz.", "Three floating islands at the bottom of the screen: Start and search, apps, system icons and the clock. It runs as a process of its own and stays open when rustyfiles closes; the Windows taskbar is left as it is."),
     ("Pencereler dock'un altına girmesin", "Keep windows from going under the dock"),
@@ -2064,6 +2083,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Pil tasarrufu", "Battery saver"),
     ("Şarj oluyor", "Charging"),
     ("Prize takılı", "Plugged in"),
+    // (written in English in both places, the Turkish is the maintainer's to give)
+    ("Battery as a filled block", "Battery as a filled block"),
+    ("The battery button is a rounded block filled as far as the level, with the number in it and a bolt while charging, an exclamation mark when it is nearly empty, a leaf with battery saver. Only on computers with a battery.", "The battery button is a rounded block filled as far as the level, with the number in it and a bolt while charging, an exclamation mark when it is nearly empty, a leaf with battery saver. Only on computers with a battery."),
     ("Pil", "Battery"),
     ("Ses aygıtı", "Sound device"),
     ("Şimdi çalıyor", "Now playing"),
@@ -2280,6 +2302,11 @@ pub const EN: &[(&str, &str)] = &[
     ("Programları kapat", "Close the programs"),
     ("Zorla kapat", "Force close"),
     ("Kullanan programlar", "Programs using it"),
+    ("Kullanımdaki dosyalar", "Files in use"),
+    ("Kullanımdaki dosyalar ve programlar", "Files and programs in use"),
+    ("Windows yalnızca klasörün kullanımda olduğunu bildiriyor; tam olarak hangi öğenin engellediği belirlenemedi.", "Windows only reports that the folder is in use; the exact item could not be identified."),
+    ("Windows bazı programlar için yalnızca klasörü bildiriyor; bu programların hangi dosyayı açtığı belirlenemedi.", "Windows reports only the folder for some programs; the exact file they hold could not be identified."),
+    ("Klasör taraması sınırlıydı; sonuçlar eksik olabilir.", "The folder scan was limited; the results may be incomplete."),
     ("Yeterli yer yok", "Not enough space"),
     ("{disk} üzerinde yeterli yer yok", "Not enough space on {disk}"),
     ("{need} gerekiyor, {free} boş.", "{need} is needed, {free} is free."),
@@ -2483,6 +2510,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Uygulamayı başlat", "Start the app"),
     ("Dock'a sabitle", "Pin to the dock"),
     ("Alt+Tab'da fare kartı seçsin", "Alt+Tab: the mouse chooses a card"),
+    ("Alt+` diğer programlara kalsın", "Leave Alt+` to other programs"),
+    ("Açıkken Alt+` (Tab'ın üstündeki tuş) yalnızca öndeki uygulamanın pencerelerini gösteren değiştiriciyi açmaz: tuş öndeki programa ve diğer kısayollara gider. Alt+Tab değişmez.", "When on, Alt+` (the key above Tab) does not open the switcher with only the front app's windows: the key goes to the program in front and to other shortcuts. Alt+Tab is not changed."),
     ("Alt+Tab açıkken fareyle üzerine gelinen kart seçilir ve Alt bırakılınca o pencereye geçilir. Kapalıyken fare kartı yalnızca aydınlatır, seçim tuşlarda kalır.", "While Alt+Tab is open, the card under the pointer is selected and letting go of Alt goes to that window. Off, the mouse only lights a card and the selection stays with the keys."),
     ("Alt+Tab'da cam arka plan", "Alt+Tab: glass background"),
     ("Açıkken Alt+Tab paneli sıvı camla açılır. Kapalıyken panel düz ve opak bir zeminle açılır: cam da yok, saydamlık da yok.", "While on, the Alt+Tab panel opens on liquid glass. Off, it opens on a solid opaque panel instead: no glass and no transparency."),
@@ -2490,6 +2519,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Pencereyi kapat", "Close window"),
     ("Tüm pencereleri kapat", "Close all windows"),
     ("HyperIsland (deneysel)", "HyperIsland (experimental)"),
+    ("HyperIsland'da kilit tuşları", "Lock keys in HyperIsland"),
+    ("Caps Lock, Num Lock ya da Scroll Lock tuşuna basınca HyperIsland kilidin açık mı kapalı mı olduğunu kısa bir süre gösterir.", "When you press Caps Lock, Num Lock or Scroll Lock, HyperIsland briefly shows whether the lock is on or off."),
+    ("HyperIsland kapalı: bu ayar yalnızca HyperIsland açıkken işe yarar.", "HyperIsland is off: this setting only does something while HyperIsland is on."),
     ("Ses, parlaklık, kulaklık, şarj, klavye dili ya da bir USB sürücü değişince orta ada yukarı doğru büyüyüp bunu kısa bir süre gösterir. Tıklayınca ayrıntılar açılır, çift tıklayınca ötekilere geçer.", "When the volume, the brightness, a headset, the charger, the keyboard language or a USB drive changes, the middle island grows upwards and shows it for a moment. Click it for details; double-click to switch between them."),
     ("Simge üzerinde pencere önizlemesi", "Window previews on icons"),
     ("Dock'taki çalışan bir uygulamanın simgesinde fareyi bir an bekletince, o uygulamanın pencereleri canlı küçük resimlerle üstte görünür: pencereye tıklayınca öne gelir, x pencereyi kapatmasını ister.", "Rest the pointer on a running app's icon in the dock and its windows appear above it as live thumbnails: clicking a window brings it to the front, the x asks it to close."),
@@ -2863,6 +2895,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Son kullanılıp kapatılan en çok üç uygulama, çalışan uygulamalardan sonra kendi çizgisinin ardında durur; bir tıkla yeniden açılır. Sabitlenmiş ya da çalışan uygulamalar burada tekrarlanmaz. Hangi uygulamaların çalıştığı yalnızca bu bilgisayarda, bu anahtar açıkken tutulur.", "Up to three apps you used last and closed stand after the running apps, behind a line of their own; one click opens them again. Pinned and running apps are not repeated there. Which apps ran is kept on this PC only, and only while this is on."),
     // (issue 705: the Turkish is the maintainer's to give; until then the key is the English)
     ("Show the badges apps put on their taskbar buttons", "Show the badges apps put on their taskbar buttons"),
+    ("Dikkat isteyen uygulamanın simgesi zıplasın", "Bounce the icon of an app that asks for attention"),
+    ("Bir pencere yanıp söndüğünde (örneğin yeni bir mesajda) uygulamasının simgesi, ona geçene kadar en çok on saniye Dock'ta zıplar. Animasyonlar açık olmalı.", "When a window flashes, for a new message for example, its app's icon bounces in the dock until you switch to it, for ten seconds at most. Needs animations."),
     ("rustyfiles bu oturumda Windows kabuğu. Dock açık kalır, çünkü kapatılırsa görev çubuğu kalmaz. Explorer'a dönmek için kabuk modunu kapatıp yeniden oturum açın.", "rustyfiles is the Windows shell in this session. The Dock stays on because turning it off would leave no taskbar. Turn shell mode off and sign in again to use Explorer instead."),
     (
         "A chat's unread count, for example, shows on its icon in the dock. Needs the tray icons; an app that was already running shows its badge after it is restarted.",
@@ -2952,6 +2986,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Kullanımda: açık dosyaları kapatıp yeniden deneyin", "In use: close the open files and try again"),
     ("Çıkarılabilir sürücü", "Removable drive"),
     ("Güvenle çıkar", "Eject"),
+    ("Çıkarılabilir", "Safe to remove"),
     ("Duvar kâğıdının köşelerini yuvarla (deneysel)", "Round the wallpaper's corners (experimental)"),
     ("Masaüstünün duvar kâğıdı yuvarlak köşelerle çizilir; köşelerin arkası siyah kalır. Büyütülmüş bir pencere köşeyi kapatır: etki yalnızca masaüstü görünürken vardır.", "The desktop's wallpaper is drawn with rounded corners; black shows behind them. A maximized window covers the corner: the effect is there only while the desktop is visible."),
     ("Canlı duvar kâğıdı uygulamaları", "Live wallpaper apps"),
@@ -2961,6 +2996,14 @@ pub const EN: &[(&str, &str)] = &[
     ),
     ("Beta sürümlerini de al", "Take beta versions too"),
     ("Güncelleme kanalı", "Update channel"),
+    // The "What's new" tab after an update
+    ("Güncellemeden sonra yenilikleri göster", "Show what's new after an update"),
+    ("Güncellemeden sonra açılan ilk pencerede, yeni sürümün getirdiklerini anlatan bir sekme bir kez açılır.", "The first window after an update opens a tab with what the new version brings, once."),
+    ("Yenilikler", "What's new"),
+    ("Bu sürümde neler yeni, bir sekmede.", "What is new in this version, in a tab."),
+    ("Bu ayarı aç", "Open this setting"),
+    ("Aradaki sürümlerde de", "Also in the versions in between"),
+    ("Tüm sürüm notlarını GitHub'da oku", "Read the full release notes on GitHub"),
     ("Kararlı (Stable)", "Stable"),
     ("Bu kopya bir test sürümüdür: kanal Kararlı olsa da kendi kanalının sonraki sürümlerini alır, kararlı sürüm çıkınca ona geçer.", "This copy is a test build: even with the channel at Stable it takes the next builds of its own channel, then the stable release when it comes."),
     ("Kararlı yalnızca yayınlanan sürümleri alır. Canary yayın öncesi betaları da alır. Nightly ana daldan günlük yapıları da alır, bozulabilir.", "Stable takes published releases only. Canary also takes the betas before a release. Nightly also takes the daily builds from main, which may break."),
@@ -2987,6 +3030,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Ses", "Sound"),
     ("Yukarı taşı", "Move up"),
     ("Yan adalar Dock kadar yüksek olsun", "Side islands as tall as the Dock"),
+    ("Orta ada yan adalar kadar alçak olsun", "Middle island as low as the side islands"),
+    ("Orta ada her zaman sol ve sağ ada kadar alçak çizilir ve fare üzerine gelince büyümez; Dock'un ayırdığı yer de incelir. Simge büyütme ayarı etkilenmez.", "The middle island is always drawn as low as the left and right islands and does not grow when the pointer comes over it; the room the Dock keeps gets thinner too. The icon magnification setting is not affected."),
     ("Sol ve sağ ada orta adayla aynı yükseklikte çizilir. Kapalıyken daha alçaktırlar. Dock bir pencere büyütüldüğü için inceldiğinde üçü de ince olur.", "The left and the right island are drawn as tall as the middle one. When off they are lower. While the Dock is thin because a window is maximised, all three are thin."),
     ("Webde ara", "Search the web"),
     ("Başlat", "Start"),
@@ -3640,3 +3685,16 @@ pub const EN: &[(&str, &str)] = &[
     ("Sağdan sola yerleşim yeni: bazı yerler henüz soldan sağa okunabilir.", "The right-to-left layout is new: some places may still read left to right."),
 ];
 
+
+#[cfg(test)]
+mod tests {
+    /// A text listed twice stops `scripts/i18n_source.py`, and every text added since the last translation run then shows in
+    /// English in all locales (issue 5196).
+    #[test]
+    fn no_text_is_listed_twice() {
+        let mut seen = std::collections::HashSet::new();
+        for (tr, _) in super::EN {
+            assert!(seen.insert(tr), "{tr:?} stands twice");
+        }
+    }
+}
