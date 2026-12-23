@@ -5207,6 +5207,27 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 .collect()
         }),
     ));
+    // where the filter strip stands: over the list, under it, or in the command bar beside the Filter button
+    {
+        use crate::settings::FilterPlace;
+        v.push(card(
+            p,
+            L::PanelTop,
+            t!("Filtrenin yeri"),
+            Some(t!("Komut çubuğunda: Filtrele düğmesi gösteriliyorsa alan ve iki düğmesi onun soluna yazısız gelir; gösterilmiyorsa filtre listenin üstündeki çubukta açılır.")),
+            dropdown(
+                "filter-place",
+                p,
+                s.filter_place,
+                vec![
+                    (FilterPlace::Top, t!("Ayrı çubuk, üstte").to_string()),
+                    (FilterPlace::Bottom, t!("Ayrı çubuk, altta").to_string()),
+                    (FilterPlace::Toolbar, t!("Komut çubuğunda").to_string()),
+                ],
+                |s, v| s.filter_place = v,
+            ),
+        ));
+    }
     // how the filter strip's two buttons start at each opening of it: off, on, or as last left (a press counts until it closes)
     let starts = || {
         use crate::settings::FilterStart;

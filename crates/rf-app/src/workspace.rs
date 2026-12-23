@@ -4905,10 +4905,49 @@ impl Workspace {
         });
     }
 
-    fn render_filter_bar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Where the filter strip stands (Settings › Typing in a folder): the command bar holds it only while it shows the Filter
+    /// button (the Recycle Bin's bar has none), else it is the strip over the list.
+    fn filter_place(&self, cx: &App) -> crate::settings::FilterPlace {
+        use crate::settings::FilterPlace;
+        let s = cx.global::<crate::settings::Settings>();
+        let no_button = !s.show_toolbar
+            || s.toolbar_hidden.iter().any(|k| k == "filter")
+            || matches!(self.active_tab().read(cx).location(), Location::RecycleBin);
+        match s.filter_place {
+            FilterPlace::Toolbar if no_button => FilterPlace::Top,
+            place => place,
+        }
+    }
+
+    /// The strip over or under the list, with its words (in the command bar the field and its buttons stand alone: see
+    /// `filter_controls`).
+    fn render_filter_bar(&mut self, bottom: bool, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.filter_bar {
             return None;
         }
+        let [field, close, deep] = self.filter_controls(px(200.), px(30.), p, window, cx);
+        Some(
+            h_flex()
+                .px_4()
+                .py_2()
+                .gap_3()
+                .items_center()
+                .when(bottom, |d| d.border_t_1())
+                .when(!bottom, |d| d.border_b_1())
+                .border_color(p.divider)
+                .child(Icon::new(L::Folder).size(px(16.)).text_color(crate::theme::kind_color(crate::icons::Category::Folder, true)))
+                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Şunlara göre filtrele")))
+                .child(field)
+                .child(close)
+                .child(deep)
+                // the `;` between conditions is found by nobody who is not told (see `rf_core::entry::split_conditions`)
+                .child(div().text_xs().text_color(p.text_tertiary).whitespace_nowrap().child(t!("Birleşik filtreleme için ';' kullanın")))
+                .into_any_element(),
+        )
+    }
+
+    /// The filter's field and its two buttons (close matches, subfolders), wherever the strip stands.
+    fn filter_controls(&mut self, w: Pixels, h: Pixels, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> [AnyElement; 3] {
         let prefs = (self.filter_close, self.filter_deep);
         // follow the folder: entering another folder clears its filter
         // (not the search box's text: that one stays in the box)
@@ -4920,20 +4959,11 @@ impl Workspace {
             self.filter_arrow_used = false;
             self.filter_input.update(cx, |s, cx| s.set_value(q, window, cx));
         }
-        Some(
-            h_flex()
-                .px_4()
-                .py_2()
-                .gap_3()
-                .items_center()
-                .border_b_1()
-                .border_color(p.divider)
-                .child(Icon::new(L::Folder).size(px(16.)).text_color(crate::theme::kind_color(crate::icons::Category::Folder, true)))
-                .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Şunlara göre filtrele")))
-                .child(
+        [
                     div()
-                        .w(px(200.))
-                        .h(px(30.))
+                        .w(w)
+                        .h(h)
+                        .flex_shrink_0()
                         .px_2()
                         .flex()
                         .items_center()
@@ -4957,15 +4987,12 @@ impl Workspace {
                             }
                         }))
                         // (right-to-left text: the selection is drawn where its letters are, as in the rename boxes, issue 2015)
-                        .child(crate::rtl::selection(&self.filter_input, rems(0.875), crate::text_menu::input(&self.filter_input).appearance(false).cleanable(true))),
-                )
-                // words found roughly too, in a group of their own; the subfolders filtered too (both off until pressed, remembered)
-                .child(self.filter_option_btn("filter-close", L::Sparkles, prefs.0, "Yakın eşleşmeleri de göster", false, p, cx))
-                .child(self.filter_option_btn("filter-deep", L::FolderTree, prefs.1, "Alt klasörleri de filtrele", true, p, cx))
-                // the `;` between conditions is found by nobody who is not told (see `rf_core::entry::split_conditions`)
-                .child(div().text_xs().text_color(p.text_tertiary).whitespace_nowrap().child(t!("Birleşik filtreleme için ';' kullanın")))
-                .into_any_element(),
-        )
+                        .child(crate::rtl::selection(&self.filter_input, rems(0.875), crate::text_menu::input(&self.filter_input).appearance(false).cleanable(true)))
+                        .into_any_element(),
+            // words found roughly too, in a group of their own; the subfolders filtered too (both off until pressed, remembered)
+            self.filter_option_btn("filter-close", L::Sparkles, prefs.0, "Yakın eşleşmeleri de göster", false, p, cx),
+            self.filter_option_btn("filter-deep", L::FolderTree, prefs.1, "Alt klasörleri de filtrele", true, p, cx),
+        ]
     }
 
     fn navigate(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
@@ -7662,6 +7689,9 @@ impl Workspace {
             return self.render_bin_commandbar(p, window, cx);
         }
 
+        // the filter's field and buttons left of the Filter button, without the strip's words (Settings › Typing in a folder)
+        let mut bar_filter = (self.filter_bar && self.filter_place(cx) == crate::settings::FilterPlace::Toolbar)
+            .then(|| self.filter_controls(px(180.), px(theme::command_button_px() - 2.), p, window, cx));
         let tab = self.active_tab().read(cx);
         let in_folder = tab.location().path().is_some();
         // only the count is wanted here: selection_summary walks every selected entry (100,000 after Ctrl+A) on every frame
@@ -8076,7 +8106,7 @@ impl Workspace {
                 for key in order {
                     let el: Option<AnyElement> = match key.as_str() {
                         "filter" => on("filter").then(|| {
-                div()
+                h_flex().items_center().gap_1().children(bar_filter.take().into_iter().flatten()).child(div()
                     .id("cb-filter")
                     .role(Role::Button)
                     .aria_label(t!("Filtrele"))
@@ -8092,7 +8122,7 @@ impl Workspace {
                     .when(!filter_on, |d| d.hover(|s| s.bg(p.hover)))
                     .when(can_filter, |d| d.on_click(cx.listener(|this, _, window, cx| this.toggle_filter_bar(window, cx))))
                     .when(!can_filter, |d| d.text_color(p.text_tertiary))
-                    .child(div().flex().when(accent_icons, |d| d.text_color(p.accent)).child(toolbar_icon(L::ListFilter)))
+                    .child(div().flex().when(accent_icons, |d| d.text_color(p.accent)).child(toolbar_icon(L::ListFilter))))
                         .into_any_element()}),
                         "sort" => (!windows_theme && on("sort")).then(|| drop("cb-sort", L::ArrowUpDown, None, "Sırala ve gruplandır", can_organize, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
                         "view" => (!windows_theme && on("view")).then(|| {
@@ -11720,7 +11750,15 @@ impl Render for Workspace {
         let (top_commandbar, content_commandbar) = if windows_theme && !over_list { (commandbar, None) } else { (None, commandbar) };
         // the filter strip acts on the tab's list too: a page without the command bar (Settings…) does not show it; it is still open
         // and comes back with a page that has one
-        let filter_strip = if show_commandbar { self.render_filter_bar(&p, window, cx) } else { None };
+        // (Settings › Typing in a folder: over the list, under it just above the status bar, or in the command bar, drawn there)
+        let filter_place = self.filter_place(cx);
+        let filter_strip = match filter_place {
+            _ if !show_commandbar => None,
+            crate::settings::FilterPlace::Toolbar => None,
+            place => self.render_filter_bar(place == crate::settings::FilterPlace::Bottom, &p, window, cx),
+        };
+        let (filter_strip, filter_strip_bottom) =
+            if filter_place == crate::settings::FilterPlace::Bottom { (None, filter_strip) } else { (filter_strip, None) };
         // Adaptive layout (as Files does): a narrow window gives the list its room first by
         // hiding the preview, then the sidebar. The settings themselves are not changed.
         let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
@@ -12655,6 +12693,7 @@ impl Render for Workspace {
                             .children(tip_strip)
                             .children(star_strip)
                             .children(donate_strip)
+                            .children(filter_strip_bottom)
                             .when(show_statusbar, |d| d.child(status))
                             .children(picker_footer)
                             // Windows' own Open / Save keys in rustyfiles' dialog (issue 389): Alt+S saves, Alt+O opens (a folder dialog
