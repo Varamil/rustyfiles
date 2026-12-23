@@ -1560,6 +1560,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Filtrele", "Filter"),
     ("Tüm klasörleri daralt", "Collapse all folders"),
     ("Bu klasörü filtrele", "Filter this folder"),
+    ("Filtre: yakın eşleşmeleri aç/kapat", "Filter: close matches on/off"),
+    ("Filtre: alt klasörleri aç/kapat", "Filter: subfolders on/off"),
     ("Şunlara göre filtrele", "Filter by"),
     ("Dosya adı", "File name"),
     ("Dosya etiketi", "File tag"),

@@ -4734,23 +4734,29 @@ impl Workspace {
             .text_color(if on { p.accent } else { p.text_secondary })
             .when(on, |d| d.bg(p.selection))
             .hover(|s| s.bg(p.hover))
-            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx))
+            .tooltip(move |w, cx| {
+                let key = if deep { "Alt+R" } else { "Alt+C" };
+                gpui_kit::component::tooltip::Tooltip::new(format!("{} ({key})", crate::i18n::t(tip))).build(w, cx)
+            })
             .child(Icon::new(icon).size(px(15.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if deep {
-                    this.filter_deep = !this.filter_deep;
-                } else {
-                    this.filter_close = !this.filter_close;
-                }
-                // (remembered for Settings' "Last state")
-                let (close, deep_on) = (this.filter_close, this.filter_deep);
-                crate::settings::update(cx, |s| (s.filter_close_last, s.filter_subfolders_last) = (close, deep_on));
-                this.sync_filter_deep(cx);
-                this.filter_input.update(cx, |s, cx| s.focus(window, cx));
-                cx.notify();
-            }))
+            .on_click(cx.listener(move |this, _, window, cx| this.toggle_filter_option(deep, window, cx)))
             .into_any_element()
+    }
+
+    /// One of the filter strip's two buttons turned over, by a click or its key (Alt+C, Alt+R).
+    fn toggle_filter_option(&mut self, deep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if deep {
+            self.filter_deep = !self.filter_deep;
+        } else {
+            self.filter_close = !self.filter_close;
+        }
+        // (remembered for Settings' "Last state")
+        let (close, deep_on) = (self.filter_close, self.filter_deep);
+        crate::settings::update(cx, |s| (s.filter_close_last, s.filter_subfolders_last) = (close, deep_on));
+        self.sync_filter_deep(cx);
+        self.filter_input.update(cx, |s, cx| s.focus(window, cx));
+        cx.notify();
     }
 
     /// The filter strip's buttons at work in the active tab, while the strip is open: words found roughly too; with text in the
@@ -12275,6 +12281,13 @@ impl Render for Workspace {
                 if filter_button_enabled(this.filter_bar, this.active_tab().read(cx).location()) {
                     this.toggle_filter_bar(window, cx);
                 }
+            }))
+            // the strip's two buttons from the keyboard, while it is open (the keys of VS Code's find box: Alt and a letter)
+            .on_action(cx.listener(|this, _: &ToggleFilterClose, window, cx| {
+                if this.filter_bar { this.toggle_filter_option(false, window, cx) } else { cx.propagate() }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFilterDeep, window, cx| {
+                if this.filter_bar { this.toggle_filter_option(true, window, cx) } else { cx.propagate() }
             }))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.enter_search(window, cx);
