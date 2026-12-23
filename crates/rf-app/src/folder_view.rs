@@ -2920,7 +2920,7 @@ impl FolderView {
                     .whitespace_nowrap()
                     .when(dim, |d| d.opacity(0.6))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                    .child(crate::rtl::display_text(&self.row_label(e, ext, self.renamed.as_ref())))
+                    .child(marked_name(crate::rtl::display_text(&self.row_label(e, ext, self.renamed.as_ref())).into(), &self.filter, p.accent))
                     .into_any_element(),
             };
             out.push(
@@ -5673,15 +5673,14 @@ impl FolderView {
     }
 
     /// Enter after arrow navigation opens the chosen result; otherwise act like a single click on the first result.
-    /// Returns true only when an open was requested, so the workspace can end the filter session.
+    /// Returns None when Enter did nothing, Some(true) when an open was requested (the workspace ends the filter session),
+    /// Some(false) when it only selected the first result (the next Enter opens it).
     /// Never use a selection left over from before filtering.
-    pub(crate) fn accept_filter_result(&mut self, arrow_used: bool, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn accept_filter_result(&mut self, arrow_used: bool, cx: &mut Context<Self>) -> Option<bool> {
         if self.renaming.is_some() {
-            return false;
+            return None;
         }
-        let Some(action) = filter_enter_target(&self.visible, &self.selected, arrow_used, |ei| self.opens_on_single_click(ei, cx)) else {
-            return false;
-        };
+        let action = filter_enter_target(&self.visible, &self.selected, arrow_used, |ei| self.opens_on_single_click(ei, cx))?;
         let opens = action.opens();
         match action {
             FilterEnter::OpenSelected(ei) => self.open_entry(ei, cx),
@@ -5697,7 +5696,7 @@ impl FolderView {
                 cx.notify();
             }
         }
-        opens
+        Some(opens)
     }
 
     /// Where an extending move starts from (`Home`, `End`, or a Shift step): the item the keyboard is on, else the last one the
@@ -14193,6 +14192,14 @@ mod filter_enter_tests {
     }
 
     #[test]
+    fn second_enter_opens_the_first_result_the_first_enter_selected() {
+        let visible = [12, 4, 9];
+        assert_eq!(filter_enter_target(&visible, &HashSet::new(), false, |_| false), Some(FilterEnter::SelectFirst));
+        // the workspace then treats the first result as chosen, as after the arrows
+        assert_eq!(filter_enter_target(&visible, &HashSet::from([12]), true, |_| false), Some(FilterEnter::OpenSelected(12)));
+    }
+
+    #[test]
     fn the_hand_shows_only_where_one_click_opens() {
         assert!(!hand_cursor(ClickPref::Never, true));
         assert!(!hand_cursor(ClickPref::Never, false));
@@ -15676,18 +15683,18 @@ mod view_cost_tests {
             Entry::new("notes.txt", EntryKind::File, 0, 1, 0, 0),
         ];
         let names = |v: &super::View| v.visible.iter().map(|&i| es[i as usize].name.to_string()).collect::<Vec<_>>();
-        let f = Filter { query: "rapport 2024".into(), ..Filter::default() };
+        let f = Filter { query: "rapport;2024".into(), ..Filter::default() };
         let v = compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::Size, None);
         assert_eq!(headers(&v), [("Tam eşleşme".into(), 1), ("Kısmi eşleşme".into(), 2)]);
         assert_eq!(names(&v), ["a rapport 2024.pdf", "2024.xlsx", "b rapport.pdf"], "the sort is kept inside each group");
-        let f = Filter { query: "pdf rapport".into(), ..Filter::default() };
+        let f = Filter { query: "pdf;rapport".into(), ..Filter::default() };
         let v = compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None);
         assert_eq!(headers(&v), [("Tam eşleşme".into(), 2)]);
         // one word: the folder's own grouping (none here)
         let f = Filter { query: "rapport".into(), ..Filter::default() };
         assert!(headers(&compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None)).is_empty());
         // words found roughly too: a third group after the others, also for one word
-        let f = Filter { query: "rapprot 2024".into(), close: true, ..Filter::default() };
+        let f = Filter { query: "rapprot;2024".into(), close: true, ..Filter::default() };
         let v = compute_view(&es, &f, SortSpec::default(), SortThen::NONE, GroupBy::None, None);
         assert_eq!(headers(&v), [("Kısmi eşleşme".into(), 2), ("Yakın eşleşme".into(), 1)]);
         assert_eq!(names(&v), ["2024.xlsx", "a rapport 2024.pdf", "b rapport.pdf"]);
