@@ -4790,6 +4790,8 @@ impl Workspace {
                 // words found roughly too, in a group of their own; the subfolders filtered too (both off until pressed, remembered)
                 .child(self.filter_option_btn("filter-close", L::Sparkles, prefs.0, "Yakın eşleşmeleri de göster", false, p, cx))
                 .child(self.filter_option_btn("filter-deep", L::FolderTree, prefs.1, "Alt klasörleri de filtrele", true, p, cx))
+                // the `;` between conditions is found by nobody who is not told (see `rf_core::entry::split_conditions`)
+                .child(div().text_xs().text_color(p.text_tertiary).whitespace_nowrap().child(t!("Birleşik filtreleme için ';' kullanın")))
                 .into_any_element(),
         )
     }

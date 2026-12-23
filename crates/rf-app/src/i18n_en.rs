@@ -1915,6 +1915,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Yakın eşleşme", "Close match"),
     ("Yakın eşleşmeleri de göster", "Show close matches too"),
     ("Alt klasörleri de filtrele", "Filter subfolders too"),
+    ("Birleşik filtreleme için ';' kullanın", "Use ';' to perform combined filtering"),
     ("Filtre açılınca yakın eşleşme düğmesi", "Close matches button when the filter opens"),
     ("Filtre çubuğu açıldığında düğmenin durumu. Açıkken bir harfi yanlış ya da yer değiştirmiş, kelimenin bir parçasını ya da harflerini sırayla içeren adlar da ayrı bir grupta gösterilir.", "How the button starts when the filter strip opens. On, names with a letter wrong or swapped, a piece of a word, or its letters in order are shown too, in a group of their own."),
     ("Filtre açılınca alt klasör düğmesi", "Subfolders button when the filter opens"),
