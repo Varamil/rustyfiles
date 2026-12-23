@@ -335,7 +335,8 @@ impl Query {
         let text = by_ext.as_ref().map_or(query, |f| f.name.as_str());
         let cond = |p: &str| match regex_query(p) {
             Some(re) => Cond::Regex(re),
-            None if p.contains(['*', '?']) => Cond::Patterns(p.split(';').map(|p| fold_case(p.trim())).filter(|p| !p.is_empty()).collect()),
+            // (one pattern: `p` is already one condition, and a `;` left in it was typed as `\;`)
+            None if p.contains(['*', '?']) => Cond::Patterns(vec![fold_case(p)]),
             // (folded once here, not once per name)
             None => Cond::Text(fold_case(p)),
         };
@@ -344,7 +345,11 @@ impl Query {
         // patterns ("*.txt;*.md") and of conditions beside a regex; words separated by spaces read differently from them.
         let mut conds: Vec<Cond> = Vec::new();
         let mut seen: Vec<String> = Vec::new();
-        for p in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        for p in split_conditions(text) {
+            let p = p.trim();
+            if p.is_empty() {
+                continue;
+            }
             match cond(p) {
                 Cond::Text(t) if t.is_empty() || seen.contains(&t) => {}
                 Cond::Text(t) => {
@@ -376,6 +381,21 @@ impl Query {
         let name: Vec<char> = fold_case(name).chars().collect();
         self.letters.iter().any(|w| close_letters(w, &name).is_some())
     }
+}
+
+/// The conditions of a filter text, cut at each `;`. `\;` is a `;` of the condition itself ("a\;b" finds "a;b.txt", and a regex
+/// can hold one); any other `\` stays as typed, so a regex keeps its own escapes ("re:\.txt$").
+fn split_conditions(text: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&';') => out.last_mut().unwrap().push(chars.next().unwrap()),
+            ';' => out.push(String::new()),
+            c => out.last_mut().unwrap().push(c),
+        }
+    }
+    out
 }
 
 /// Runs `f` with the [`Query`] of `query`, kept per thread until the text changes.
@@ -866,6 +886,18 @@ mod regex_filter_tests {
         assert!(f.accepts(&file("rapor-12.pdf")), "the regex condition");
         assert!(f.accepts(&file("notes.md")), "the pattern beside it");
         assert!(!f.accepts(&file("notes.txt")));
+    }
+
+    /// `\;` is a `;` of the name, not a separator: in a word, a pattern and a regex alike.
+    #[test]
+    fn an_escaped_semicolon_is_part_of_the_condition() {
+        let f = |q: &str| Filter { query: q.into(), ..Default::default() };
+        assert!(f(r"lib\;core").accepts(&file("lib;core.txt")));
+        assert!(!f(r"lib\;core").accepts(&file("librf_core.d")), "one word, not lib or core");
+        assert_eq!(f(r"lib\;core;zz").match_level(&file("lib;core.txt")), Some(MatchLevel::Partial), "the unescaped ; still separates");
+        assert!(f(r"a\;*.txt").accepts(&file("a;b.txt")) && !f(r"a\;*.txt").accepts(&file("a.txt")), "one pattern");
+        assert!(f(r"re:^a\;\d").accepts(&file("a;1.txt")) && !f(r"re:^a\;\d").accepts(&file("a1.txt")), "a regex keeps its own escapes");
+        assert_eq!(f(r"lib\;core").marks("lib;core.txt"), vec![0..8]);
     }
 
     #[test]
